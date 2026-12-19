@@ -76,7 +76,7 @@ export default function HomePage() {
       {/* ------------------------------------------------------------------ */}
       {/* Header                                                             */}
       {/* ------------------------------------------------------------------ */}
-      <header className="relative z-20">
+      <header className="sticky top-0 z-40 border-b border-brass/25 bg-paper/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-6 lg:px-10 lg:py-8">
           <Link href="/" aria-label="Maison Étoile — home" className="shrink-0">
             <Wordmark />
@@ -366,7 +366,7 @@ export default function HomePage() {
         {/* ---------------------------------------------------------------- */}
         {/* The house                                                        */}
         {/* ---------------------------------------------------------------- */}
-        <section id="house" className="scroll-mt-6">
+        <section id="house" className="scroll-mt-24 lg:scroll-mt-28">
           <div className="mx-auto grid max-w-7xl gap-12 px-6 py-24 lg:grid-cols-12 lg:gap-10 lg:px-10 lg:py-32">
             <div className="lg:col-span-4">
               <p className="eyebrow text-terracotta">01 — The house</p>
@@ -409,7 +409,7 @@ export default function HomePage() {
         {/* ---------------------------------------------------------------- */}
         {/* Rooms preview                                                    */}
         {/* ---------------------------------------------------------------- */}
-        <section id="rooms" className="scroll-mt-6 border-y border-ink/10 bg-paper-deep/70">
+        <section id="rooms" className="scroll-mt-24 border-y border-ink/10 bg-paper-deep/70 lg:scroll-mt-28">
           <div className="mx-auto max-w-7xl px-6 py-24 lg:px-10 lg:py-32">
             <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
               <div>
@@ -496,7 +496,7 @@ export default function HomePage() {
         {/* ---------------------------------------------------------------- */}
         {/* Foundation ledger                                                */}
         {/* ---------------------------------------------------------------- */}
-        <section id="foundation" className="relative scroll-mt-6 overflow-hidden bg-deep-sea text-paper">
+        <section id="foundation" className="relative scroll-mt-24 overflow-hidden bg-deep-sea text-paper lg:scroll-mt-28">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full border border-brass/20"
