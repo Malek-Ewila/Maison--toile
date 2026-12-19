@@ -14,6 +14,16 @@ const serverEnvSchema = z.object({
     .refine((value) => value.startsWith("mysql://"), {
       message: "DATABASE_URL must be a mysql:// connection string",
     }),
+  DATABASE_SSL_CA: z
+    .string()
+    .optional()
+    .transform((value) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed.replace(/\\n/g, "\n") : undefined;
+    })
+    .refine((value) => value === undefined || value.includes("BEGIN CERTIFICATE"), {
+      message: "DATABASE_SSL_CA must contain a PEM-encoded CA certificate",
+    }),
   BETTER_AUTH_SECRET: z
     .string()
     .min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),

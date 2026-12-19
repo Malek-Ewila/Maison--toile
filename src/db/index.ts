@@ -1,25 +1,31 @@
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { env } from "@/lib/env";
+import { databaseConfigFromEnv } from "./config";
 import * as schema from "./schema";
 
 function createPool() {
-  const url = new URL(env.DATABASE_URL);
+  const database = databaseConfigFromEnv({
+    DATABASE_URL: env.DATABASE_URL,
+    DATABASE_SSL_CA: env.DATABASE_SSL_CA,
+    NODE_ENV: env.NODE_ENV,
+  });
 
   const created = mysql.createPool({
-    host: url.hostname,
-    port: url.port ? Number(url.port) : 3306,
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database: decodeURIComponent(url.pathname.replace(/^\//, "")),
+    host: database.host,
+    port: database.port,
+    user: database.user,
+    password: database.password,
+    database: database.database,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
     timezone: "Z",
     charset: "utf8mb4",
-    // See drizzle.config.ts: MySQL 8.4 uses caching_sha2_password and the local
-    // server certificate is self-signed. Pin a trusted CA outside local dev.
-    ssl: { rejectUnauthorized: false },
+    // Local and Railway-private connections have no public TLS endpoint.
+    // Public Railway endpoints require TLS with a pinned CA (never unverified).
+    ...(database.ssl ? { ssl: database.ssl } : {}),
+    ...(database.allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
   });
 
   // Pin every pooled connection to UTC. Without this, `timezone: "Z"` makes

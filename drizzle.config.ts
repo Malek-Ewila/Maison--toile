@@ -1,27 +1,25 @@
 import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
+import { databaseConfigFromEnv } from "./src/db/config";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is required to run Drizzle Kit. Copy .env.example to .env.");
-}
-
-const url = new URL(process.env.DATABASE_URL);
+const database = databaseConfigFromEnv();
 
 export default defineConfig({
   schema: "./src/db/schema/index.ts",
   out: "./drizzle",
   dialect: "mysql",
   dbCredentials: {
-    host: url.hostname,
-    port: url.port ? Number(url.port) : 3306,
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database: decodeURIComponent(url.pathname.replace(/^\//, "")),
-    // MySQL 8.4 defaults to caching_sha2_password. Connecting over TLS lets the
-    // driver complete the handshake without allowing public-key retrieval.
-    // The bundled server certificate is self-signed locally; pin a real CA in
-    // production.
-    ssl: { rejectUnauthorized: false },
+    host: database.host,
+    port: database.port,
+    user: database.user,
+    password: database.password,
+    database: database.database,
+    // Drizzle Kit's MySQL credential type accepts the CA and rejection flag.
+    // Migrations run through `npm run db:migrate` (scripts/migrate.ts), which
+    // uses the shared mysql2 pool and supports Railway's private network.
+    ...(database.ssl
+      ? { ssl: { ca: database.ssl.ca, rejectUnauthorized: database.ssl.rejectUnauthorized } }
+      : {}),
   },
   strict: true,
   verbose: true,
