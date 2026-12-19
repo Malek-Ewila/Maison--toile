@@ -1,0 +1,26 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: maison-etoile-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: maison_etoile
+      MYSQL_USER: maison
+      MYSQL_PASSWORD: maison_dev_password
+      MYSQL_ROOT_PASSWORD: maison_root_dev_password
+    ports:
+      - "3306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    volumes:
+      - maison_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-umaison", "-pmaison_dev_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  maison_mysql_data:
