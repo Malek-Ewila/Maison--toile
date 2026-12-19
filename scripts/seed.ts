@@ -1,5 +1,5 @@
 /**
- * Idempotent development seed for Maison Étoile.
+ * Demo seed for Maison Étoile.
  *
  * Run with: npm run db:seed
  *
@@ -11,8 +11,11 @@
  *  - One example offer and one example seasonal rate rule.
  *  - Booking and cancellation-policy settings.
  *
- * Safe to run repeatedly: rows are matched on natural keys and updated in
- * place. Demo staff passwords are reset to the values in `.env`.
+ * Safety: the target database is inspected first. If any known table already
+ * contains rows, the seed refuses to run so existing Railway data cannot be
+ * overwritten. Set SEED_ALLOW_EXISTING=1 only when you intentionally want to
+ * update demo rows in place. Rows are matched on natural keys; nothing is
+ * dropped, truncated or reset.
  */
 import "dotenv/config";
 import { hashPassword } from "better-auth/crypto";
@@ -26,6 +29,20 @@ import {
   DEFAULT_CANCELLATION_POLICY,
   SETTING_KEYS,
 } from "../src/modules/settings/booking-policy";
+import { inspectDatabase } from "./database-inspection";
+
+const REQUIRED_SEED_TABLES = [
+  "user",
+  "account",
+  "room_types",
+  "rooms",
+  "room_type_base_rates",
+  "rate_rules",
+  "rate_rule_rates",
+  "offers",
+  "offer_room_types",
+  "settings",
+] as const;
 
 const seedEnvSchema = z.object({
   SEED_ADMIN_NAME: z.string().min(1).default("Amina Saleh"),
@@ -160,6 +177,32 @@ async function upsertStaff(input: {
 }
 
 async function seed(): Promise<void> {
+  const snapshot = await inspectDatabase(pool);
+  const missingTables = REQUIRED_SEED_TABLES.filter(
+    (table) => !snapshot.tableNames.includes(table),
+  );
+  if (missingTables.length > 0) {
+    throw new Error(
+      `Database is not migrated; missing tables: ${missingTables.join(", ")}. Run npm run db:migrate first.`,
+    );
+  }
+
+  const existingRows = Object.values(snapshot.rowCounts).reduce((sum, count) => sum + count, 0);
+  if (existingRows > 0 && process.env.SEED_ALLOW_EXISTING !== "1") {
+    const populated = Object.entries(snapshot.rowCounts)
+      .filter(([, count]) => count > 0)
+      .map(([table, count]) => `${table}=${count}`)
+      .join(", ");
+    throw new Error(
+      `Refusing to seed: the database already contains data (${populated}). Existing records are protected. Re-run with SEED_ALLOW_EXISTING=1 only if you intentionally want to update the demo rows in place.`,
+    );
+  }
+  if (existingRows > 0) {
+    console.log(
+      `Existing data detected (${existingRows} rows); SEED_ALLOW_EXISTING=1 is set, updating demo rows in place.`,
+    );
+  }
+
   const summary: SeedSummary = {
     staffCreated: 0,
     staffUpdated: 0,
@@ -433,8 +476,18 @@ async function seed(): Promise<void> {
 }
 
 seed()
-  .catch((error) => {
-    console.error("Seed failed:", error);
+  .catch((error: unknown) => {
+    const code = (error as { code?: string }).code;
+    if (code) {
+      console.error(`Seed failed (${code}).`);
+      if (code === "ENOTFOUND") {
+        console.error(
+          "Railway *.railway.internal hostnames only resolve inside Railway. From this machine use MYSQL_PUBLIC_URL as DATABASE_URL.",
+        );
+      }
+    } else {
+      console.error(error instanceof Error ? `Seed failed: ${error.message}` : "Seed failed.");
+    }
     process.exitCode = 1;
   })
   .finally(async () => {
