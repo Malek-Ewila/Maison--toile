@@ -3,9 +3,11 @@
 A boutique-hotel booking prototype for a fictional eighteen-room house in Garden City, Cairo.
 Built with Next.js App Router, TypeScript, Tailwind CSS, Better Auth, MySQL on Railway and Drizzle ORM.
 
-> **Status: Day 1 — Foundation.** This build contains the project foundation only: the database
-> schema and migrations, seeded demo catalogue, staff authentication and roles, and the initial
-> design system. The booking kernel and every guest/staff workflow arrive in Day 2 and later.
+> **Status: Day 1 foundation + Day 2 booking kernel.** The Day 1 foundation (schema, seeded
+> catalogue, staff auth/roles and design system) is complete. Day 2 adds the tested booking
+> kernel: guest-tier pricing, availability, 15-minute holds, demo deposit payments and automatic
+> confirmation, plus the cancellation request service. Guest storefront booking pages, staff
+> operational screens and admin editors arrive in later days.
 
 ---
 
@@ -68,7 +70,7 @@ npm run dev
 
 | Surface | URL | Notes |
 | --- | --- | --- |
-| Guest site | http://localhost:3000 | Editorial Day 1 landing page and design showcase |
+| Guest site | http://localhost:3000 | Editorial landing page and design showcase (booking UI arrives later) |
 | Staff sign-in | http://localhost:3000/staff/login | Always-available local fallback |
 | Staff subdomain | http://staff.localhost:3000 | Host-rewritten to `/staff/*` by `src/proxy.ts` |
 | Staff front desk | http://localhost:3000/staff | Requires a signed-in, active staff account |
@@ -278,6 +280,31 @@ Next.js Cache Components (`cacheComponents` / `partialPrefetching`) is intention
 
 ---
 
+## What Day 2 includes (booking kernel)
+
+Day 2 is implemented as server-side domain modules with no booking UI and no schema changes —
+it uses the existing 20-table schema and its constraints as the integrity boundary.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/modules/pricing/pricing.ts` | Pure stay pricing from the exact guest-count matrix; date-range overrides on `[start_date, end_date)`; the single best eligible offer (highest percentage, no stacking, check-in window inclusive, minimum nights, linked room type, active); integer-piastre arithmetic; 25% deposit snapshot and full breakdown. |
+| `src/modules/pricing/rate-rules.ts` | Creates rate-rule matrices inside a transaction, locking the room type row and rejecting overlapping half-open ranges (MySQL has no range-exclusion constraint). |
+| `src/modules/pricing/percent.ts` | Integer percentage helpers; half-up rounding to whole piastres, never above the base amount. |
+| `src/modules/booking/holds.ts` | Creates online `pending_payment` holds with immutable reservation and per-night snapshots, 60-bit `ME-XXXX-XXXX-XXXX` references, audit rows and occupancy rows. Hold duration comes from the seeded booking setting (15 minutes). Locks candidate room rows and relies on `room_occupancy`'s primary key as the final no-double-book boundary. |
+| `src/modules/booking/expiry.ts` | Releases expired holds (`hold_expires_at <= now`) idempotently in one transaction: deletes their `room_occupancy` rows, marks the reservation `expired` and writes a system audit row. Runs lazily before availability, hold creation and payment settlement. |
+| `src/modules/booking/availability.ts` | Live availability and pricing per active room type for a stay/guest count after releasing expired holds. |
+| `src/modules/booking/occupancy.ts` | Verifies a reservation still owns every one of its room-nights before confirmation. |
+| `src/modules/payments/provider.ts` / `demo-provider.ts` | Provider-agnostic `PaymentProvider` interface and deterministic demo adapter (success, decline, pending, thrown error). No real gateway is integrated. |
+| `src/modules/payments/deposit.ts` | Creates a pending payment row with a unique idempotency key, calls the provider without holding reservation locks, then settles under a reservation row lock. Confirms automatically only on success, before hold expiry, while still `pending_payment`, and with complete occupancy. Late/expired/ownership-lost successes are recorded as `exception` payments and never confirm. Failed/retried payments never extend the hold. |
+| `src/modules/booking/cancellations.ts` | Guest cancellation requests (required reason) do not alter the reservation, payments or occupancy. Active staff (receptionist or admin) approve or decline. Approval cancels the reservation, releases occupancy and records staff reason + refund decision with `refund_status = recorded_not_processed`; no refund is ever processed and payment rows are untouched. Decline preserves everything. |
+| `src/modules/settings/service.ts` | Typed reads of the database-backed booking and cancellation-policy settings. |
+| `src/modules/booking/reference.ts` | High-entropy reservation reference generation/validation. |
+
+`audit_logs` rows are written in the same transaction as each reservation, payment or
+cancellation mutation, with `guest`, `system` or `staff` actors (staff rows carry a user id).
+
+---
+
 ## Project structure
 
 ```text
@@ -305,10 +332,33 @@ src/
     index.ts                    MySQL pool (verified TLS/private network, UTC session) + Drizzle client
     schema/                     auth, catalog, inventory, pricing, booking, governance
   lib/                          env, auth, auth-client, staff-session, roles, money, utils
-  modules/settings/             Booking and cancellation policy schemas + defaults
+  modules/
+    booking/                    dates, errors, audit, reference, occupancy, expiry, holds, availability, cancellations
+    payments/                   provider interface, demo adapter, deposit settlement
+    pricing/                    pure pricing, percentage helpers, rate-rule creation
+    settings/                   booking/cancellation policy schemas, defaults, DB service
   proxy.ts                      Host-based staff rewrite
-tests/                          Vitest unit suite (33 tests)
+tests/                          Vitest suite: 11 files, 68 tests (unit + real-MySQL integration)
+tests/helpers/                  Isolated booking fixtures and seed-staff lookup
 ```
+
+### Day 2 verification (this build)
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm test` — 11 files, 68 tests passed. Integration suites run against the real Railway MySQL
+  database over the public TLS endpoint; each test creates isolated fixture room types/rooms/
+  offers/rules and removes them afterwards. Test coverage includes guest-tier pricing matrices,
+  date-range overrides, non-overlapping rule creation, single-offer eligibility/non-stacking,
+  exact 15-minute expiry, retry/refresh hold-extension checks, success/failure/pending/error
+  payment outcomes, late-payment exceptions, expiry-vs-payment race, lost-ownership guard,
+  five-way concurrent booking contention (exactly one success), cancellation submission
+  preserving occupancy, approval releasing occupancy, rejection preserving occupancy, and
+  recorded-only refunds with unchanged payment rows.
+- `npm run build` — production build passed; routes are unchanged (kernel modules add no pages
+  or API routes).
+- `npm run db:check` after the suite — 21 tables, 1 migration; seeded Railway row counts
+  unchanged and no test fixture rows left behind.
 
 ---
 
@@ -355,16 +405,16 @@ Verified on Node.js 24.20.0.
 
 ---
 
-## Explicitly out of scope for Day 1
+## Not implemented yet (later days)
 
 The following are **not implemented** in this build and must not be treated as working:
 
-- Day 2 booking kernel: availability search, pricing resolution, holds, deposit checkout,
-  payment simulation, reservation creation/confirmation, reference generation.
-- Guest lookup and the signed guest cookie; guest cancellation request submission.
+- Guest storefront booking pages/UI, guest lookup and the signed guest cookie, and the guest
+  cancellation request UI (the cancellation request backend service exists in the Day 2 kernel).
 - Staff operational screens: reservation search, phone bookings, check-in/check-out,
   modifications, room rack, room blocks, rate and offer editors.
-- Cancellation review workflow and refund recording UI.
+- Cancellation review UI and refund recording screens (the review/recording service exists in the
+  Day 2 kernel; there is no UI).
 - Revenue report and admin activity log UI.
 - Real payment gateways, outbound email/SMS/WhatsApp, media uploads, guest accounts, taxes/fees.
 - A database-backed admin policy editor: the cancellation policy notice/rule fields exist in
