@@ -283,7 +283,7 @@ Next.js Cache Components (`cacheComponents` / `partialPrefetching`) is intention
 ## What Day 2 includes (booking kernel)
 
 Day 2 is implemented as server-side domain modules with no booking UI and no schema changes —
-it uses the existing 20-table schema and its constraints as the integrity boundary.
+it uses the existing database schema and its constraints as the integrity boundary.
 
 | Module | Responsibility |
 | --- | --- |
