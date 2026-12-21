@@ -1,5 +1,6 @@
 import { StarMark } from "@/components/brand-mark";
 import { RoomMotif } from "@/components/room-motif";
+import { RoomPhoto } from "@/components/storefront/room-photo";
 import { cn } from "@/lib/utils";
 import type { MotifKey } from "@/content/catalog";
 import type { StorefrontPhoto } from "@/modules/storefront/catalog";
@@ -49,10 +50,11 @@ export function RoomGallery({
   return (
     <div className={cn("grid gap-3", className)}>
       <figure className="overflow-hidden rounded-t-[7rem] rounded-b-2xl border border-brass/25 bg-paper-deep">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <RoomPhoto
           src={lead.url}
           alt={lead.altText}
+          motif={motif}
+          fallbackLabel={`Illustration of the ${name}`}
           className="aspect-[4/3] w-full object-cover"
         />
       </figure>
@@ -64,11 +66,12 @@ export function RoomGallery({
               key={photo.id}
               className="overflow-hidden rounded-2xl border border-brass/25 bg-paper-deep"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <RoomPhoto
                 src={photo.url}
                 alt={photo.altText}
+                motif={motif}
                 loading="lazy"
+                fallbackLabel={`Illustration of the ${name}`}
                 className="aspect-[4/3] w-full object-cover"
               />
             </figure>

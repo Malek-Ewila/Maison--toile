@@ -3,12 +3,12 @@
 A boutique-hotel booking prototype for a fictional eighteen-room house in Garden City, Cairo.
 Built with Next.js App Router, TypeScript, Tailwind CSS, Better Auth, MySQL on Railway and Drizzle ORM.
 
-> **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront.** The Day 1
-> foundation (schema, seeded catalogue, staff auth/roles and design system) and the Day 2 booking
-> kernel are complete. Day 3 adds the read-only guest storefront: an editorial home page with live
-> stay search, a database-driven rooms listing, room detail pages, exact EGP price breakdowns,
-> cancellation-policy summaries and explicit demo-payment notices. Checkout, payments, reservation
-> creation, guest lookup and staff operational screens arrive in later days.
+> **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront + Day 4 room
+> photography.** The Day 4 update replaces placeholder-only room visuals with 19 curated,
+> locally served photographs across all five room types, seeded idempotently into the existing
+> `room_photos` table, with a runtime fallback to the original `RoomMotif` illustrations if an
+> image fails to load. Checkout, payments, reservation creation, guest lookup and staff
+> operational screens arrive in later days.
 
 ---
 
@@ -52,7 +52,7 @@ cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 # 3. Inspect the Railway database read-only before changing anything
 npm run db:check
 
-# 4. Apply pending migrations and seed an empty database
+# 4. Apply pending migrations and seed an empty database (includes room photos)
 npm run db:migrate
 npm run db:seed
 
@@ -64,8 +64,11 @@ npm run dev
 - `db:migrate` applies pending migrations through Drizzle and never drops, resets or truncates
   anything; it refuses to touch a non-empty database that Drizzle does not manage.
 - `db:seed` inspects the target first and **refuses to run if any known table already has rows**,
-  protecting existing Railway data. Set `SEED_ALLOW_EXISTING=1` only when you intentionally want
-  to update demo rows in place.
+  protecting existing Railway data. On an empty database it seeds the catalogue, staff, settings
+  and room photos. Set `SEED_ALLOW_EXISTING=1` only when you intentionally want to update demo
+  rows in place.
+- `db:seed:photos` upserts only `room_photos` for an already-seeded catalogue; it is idempotent
+  and leaves every other table untouched.
 - Deployed on Railway itself, set `DATABASE_URL` to `MYSQL_URL` (a private reference) and omit
   `DATABASE_SSL_CA`; also configure the app origin, Better Auth and staff host variables.
 
@@ -108,7 +111,8 @@ two one-click demo buttons; they are not rendered in a production build.
 | `npm run db:generate` | Generate a Drizzle migration from `src/db/schema` into `drizzle/` |
 | `npm run db:check` | Read-only inspection of the Railway database: tables, migrations, row counts and TLS status |
 | `npm run db:migrate` | Safely apply pending migrations to `DATABASE_URL` (never drops or resets) |
-| `npm run db:seed` | Seed staff, catalogue, pricing examples and settings; refuses if data already exists |
+| `npm run db:seed` | Seed staff, catalogue, pricing examples, room photos and settings; refuses if data already exists |
+| `npm run db:seed:photos` | Idempotently upsert only the curated `room_photos` rows (safe to re-run) |
 | `npm run db:studio` | Open Drizzle Studio (public endpoint with verified TLS) |
 
 ---
@@ -216,6 +220,8 @@ Design decisions baked into the schema:
   deadline/refund fields set to `null`.
 - **Two staff accounts** with Better Auth-compatible `credential` accounts and scrypt password
   hashes.
+- **Room photos (added Day 4):** 19 curated local photographs across the five room types; see
+  “What Day 4 includes” below.
 
 The catalogue source of truth is `src/content/catalog.ts`, shared by the seed script and the
 landing-page room preview.
@@ -344,9 +350,9 @@ Key implementation details:
   `cancellation_policy` setting; deposit, hold, fees and auto-confirm facts come from the
   `booking` setting. Every price surface repeats that payments are demo-only and no card is
   charged.
-- **Gallery fallback.** `room_photos` has no seeded rows, so the room gallery renders original
-  `RoomMotif` illustrations and says photography is being prepared. Real `room_photos` rows are
-  used automatically when present.
+- **Gallery fallback.** Original `RoomMotif` illustrations remain the fallback when no
+  `room_photos` rows exist or when an image fails to load at runtime. Real `room_photos` rows are
+  used automatically when present (Day 4 seeded the curated set).
 - **Read-only Day 3.** No checkout, hold, payment, reservation, cancellation or guest-lookup action
   is wired into the storefront. Staff routes are unchanged.
 
@@ -375,11 +381,103 @@ Key implementation details:
 
 ---
 
+## What Day 4 includes (room photography)
+
+Day 4 replaces the placeholder-only room visuals with 19 curated, locally served photographs
+across all five room types. The existing `room_photos` table is used as-is — no schema migration
+was needed — and the storefront layout, design system and pricing behaviour are unchanged.
+
+### Photo set and seeding
+
+- **19 local photographs** under `public/images/rooms/<slug>/` (1400×1050 JPEG, 4:3, ~5.0 MB
+  total): Jasmine Classic 3, Nile View Deluxe 3, Courtyard Suite 3, Levantine Family Suite 5,
+  Atelier Terrace Suite 5. Each room's lead image appears on cards, home and listing pages;
+  suites with more features use the full lead + four supporting gallery grid.
+- **Site-relative URLs** (`/images/rooms/...`) are stored in `room_photos.url`, so the site
+  serves its own optimized copies without depending on third-party CDNs at runtime.
+- **Deterministic, idempotent seed.** `src/content/room-photos.ts` defines each photo's file,
+  display order and alt text. IDs are `photo-<room-slug>-NN`, so re-running updates the same 19
+  rows in place and never inserts duplicates.
+- **Photo-only command.** `npm run db:seed:photos` (`scripts/seed-photos.ts` +
+  `scripts/room-photos-seed.ts`) checks that the schema and room types exist, then writes only to
+  `room_photos`. It does not modify room types, rooms, rates, offers, settings, staff or booking
+  tables.
+- **Fresh databases.** `npm run db:seed` calls the same helper after seeding room types, so an
+  empty migrated database gets the photo set too. Its existing guard (`SEED_ALLOW_EXISTING=1`)
+  is unchanged.
+
+### Runtime image fallback
+
+- `RoomPhoto` (`src/components/storefront/room-photo.tsx`) renders room photos in galleries and
+  cards. If an image errors — or is already broken when React hydrates — the same slot swaps to
+  that room's original `RoomMotif` illustration, preserving the layout with no broken-image
+  glyph. `RoomCardPhoto` also switches the card badge from “Room” to “Illustration”.
+- When a room type has no `room_photos` rows at all, the static illustration-only gallery from
+  Day 3 remains in place.
+
+### Photo sources and licence
+
+All photographs are representative stock imagery for this fictional demo property, downloaded
+from Unsplash or Pexels and cropped/resized to 1400×1050 JPEG. Unsplash photos are used under the
+[Unsplash License](https://unsplash.com/license) and Pexels photos under the
+[Pexels License](https://www.pexels.com/license/); both allow free use without required
+attribution.
+
+| Room type | Local file | Platform | Source |
+| --- | --- | --- | --- |
+| Jasmine Classic | `01-garden-bedroom.jpg` | Unsplash | https://images.unsplash.com/photo-1611892440504-42a792e24d32 |
+| Jasmine Classic | `02-garden-linen-bed.jpg` | Unsplash | https://images.unsplash.com/photo-1582719478250-c89cae4dc85b |
+| Jasmine Classic | `03-rainfall-shower.jpg` | Unsplash | https://unsplash.com/photos/modern-bathroom-with-marble-shower-and-wooden-ceiling-I7O6HwlpW1w |
+| Nile View Deluxe | `01-corner-sitting-room.jpg` | Unsplash | https://unsplash.com/photos/luxurious-hotel-room-with-balcony-overlooking-trees-IZ8akRW_5BY |
+| Nile View Deluxe | `02-juliet-balcony.jpg` | Unsplash | https://unsplash.com/photos/a-balcony-with-a-table-and-chairs-overlooking-a-body-of-water-jnqzhr_5mF0 |
+| Nile View Deluxe | `03-soaking-tub.jpg` | Unsplash | https://unsplash.com/photos/a-bathroom-with-a-tub-sink-and-large-window-N03PjHWOEFA |
+| Courtyard Suite | `01-sitting-room.jpg` | Pexels | https://www.pexels.com/photo/1001965/ |
+| Courtyard Suite | `02-arcaded-courtyard.jpg` | Pexels | https://www.pexels.com/photo/a-courtyard-with-a-pool-and-plants-27945047/ |
+| Courtyard Suite | `03-walk-in-shower.jpg` | Unsplash | https://unsplash.com/photos/a-bathroom-with-a-marble-bathtub-and-a-walk-in-shower-tvtmoa6_rJE |
+| Levantine Family Suite | `01-chamber-garden-view.jpg` | Unsplash | https://unsplash.com/photos/a-bed-room-with-two-beds-and-a-table-60S1280_2i8 |
+| Levantine Family Suite | `02-second-chamber.jpg` | Unsplash | https://unsplash.com/photos/a-hotel-room-with-two-comfortable-twin-beds-u_nhLLPdUF0 |
+| Levantine Family Suite | `03-dining-nook.jpg` | Unsplash | https://unsplash.com/photos/cozy-dining-nook-with-woven-chairs-and-decorative-shelves-S954aHLhiiQ |
+| Levantine Family Suite | `04-patterned-tiles.jpg` | Pexels | https://www.pexels.com/photo/moroccan-mosaic-tile-floor-in-sunlight-34296099/ |
+| Levantine Family Suite | `05-marble-bathroom.jpg` | Unsplash | https://unsplash.com/photos/a-bathroom-with-a-large-marble-bathtub-next-to-a-walk-in-shower-zBX1enOFfig |
+| Atelier Terrace Suite | `01-rooftop-terrace.jpg` | Pexels | https://www.pexels.com/photo/terrace-with-fireplace-in-city-9584741/ |
+| Atelier Terrace Suite | `02-planted-lounge.jpg` | Pexels | https://www.pexels.com/photo/aerial-view-of-cozy-outdoor-courtyard-with-seating-13872651/ |
+| Atelier Terrace Suite | `03-studio-workspace.jpg` | Unsplash | https://unsplash.com/photos/artists-studio-with-desk-chair-and-large-window-fybrevHYvWc |
+| Atelier Terrace Suite | `04-sunlit-reading-nook.jpg` | Unsplash | https://unsplash.com/photos/sunlight-streams-through-plants-onto-a-chair-Y-95B4hj9Bk |
+| Atelier Terrace Suite | `05-outdoor-shower.jpg` | Unsplash | https://unsplash.com/photos/outdoor-shower-with-palm-trees-and-greenery-46ovTttDubE |
+
+### Day 4 verification (this build)
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm test` — 13 files, 86 tests passed, including new `tests/room-photos.test.ts` checks that
+  every room type is covered, ids/urls are unique and within column limits, and every referenced
+  image file exists locally.
+- `npm run build` — passed; storefront routes remain dynamic.
+- `npm run db:seed:photos` on the Railway database — first run `19 created, 0 updated`; second
+  run `0 created, 19 updated` (no duplicates).
+- `npm run db:check` after seeding — `room_photos=19`; all previous counts unchanged
+  (`room_types=5`, `rooms=18`, `room_type_base_rates=14`, `rate_rules=1`, `rate_rule_rates=3`,
+  `offers=1`, `offer_room_types=2`, `settings=2`, `user=2`, `account=2`; booking tables still
+  empty).
+- Production-server smoke test — `/`, `/rooms` and all five `/rooms/[slug]` pages returned 200;
+  each detail page referenced its 3 or 5 local photos and every one of the 19 photo URLs
+  returned `200 image/jpeg`.
+- Headless Edge browser screenshots confirmed a complete gallery, correct lead image and
+  preserved layout on all five room pages plus the listing and home pages.
+- Runtime fallback check — temporarily removing `jasmine-classic/01-garden-bedroom.jpg` caused
+  the gallery lead and the listing card to render the `RoomMotif` zellige illustration in place
+  (and the card badge to read “Illustration”); the file was restored afterwards.
+
+---
+
 ## Project structure
 
 ```text
 drizzle/                        Generated SQL migrations and Drizzle meta
-scripts/seed.ts                 Guarded demo seed
+public/images/rooms/            Curated local room photographs by room-type slug
+scripts/seed.ts                 Guarded demo seed (catalogue, staff, settings, photos)
+scripts/seed-photos.ts          Photo-only idempotent seed CLI (`db:seed:photos`)
+scripts/room-photos-seed.ts     Shared room_photos upsert helper
 scripts/check-db.ts             Read-only database inspection CLI
 scripts/migrate.ts              Safe pending-migration runner
 scripts/database-inspection.ts  Shared read-only metadata and row-count queries
@@ -398,9 +496,10 @@ src/
     brand-mark.tsx              Star mark and wordmark
     room-motif.tsx              Abstract SVG room illustrations
     staff/sign-out-button.tsx
-    storefront/                 Site shell, search form, summary, room card, gallery, price breakdown, policy
+    storefront/                 Site shell, search form, summary, room card, gallery, photo fallback, price breakdown, policy
     ui/                         Button, Input, Badge
   content/catalog.ts            Seed + presentation catalogue source of truth
+  content/room-photos.ts        Curated photo seed data (files, alt text, ordering)
   db/
     config.ts                   Railway-aware URL parsing and strict TLS policy
     index.ts                    MySQL pool (verified TLS/private network, UTC session) + Drizzle client
@@ -413,7 +512,7 @@ src/
     settings/                   booking/cancellation policy schemas, defaults, DB service
     storefront/                 read-only catalogue, URL search validation, stay state, formatting
   proxy.ts                      Host-based staff rewrite
-tests/                          Vitest suite: 12 files, 83 tests (unit + real-MySQL integration)
+tests/                          Vitest suite: 13 files, 86 tests (unit + real-MySQL integration)
 tests/helpers/                  Isolated booking fixtures and seed-staff lookup
 ```
 

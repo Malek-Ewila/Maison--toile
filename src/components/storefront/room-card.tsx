@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { RoomMotif } from "@/components/room-motif";
+import { RoomCardPhoto } from "@/components/storefront/room-card-photo";
 import { cn } from "@/lib/utils";
 import { formatEgpFromMinor } from "@/lib/money";
 import type { StorefrontRoomType } from "@/modules/storefront/catalog";
@@ -36,22 +37,23 @@ export function RoomCard({
         className="group relative block aspect-[4/3] overflow-hidden bg-deep-sea focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-terracotta"
       >
         {leadPhoto ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <RoomCardPhoto
             src={leadPhoto.url}
             alt={leadPhoto.altText}
-            className="h-full w-full object-cover transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
+            motif={roomType.motif}
+            roomName={roomType.name}
           />
         ) : (
-          <RoomMotif
-            motif={roomType.motif}
-            className="transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
-          />
+          <>
+            <RoomMotif
+              motif={roomType.motif}
+              className="transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
+            />
+            <span className="absolute left-4 top-4 rounded-full border border-paper/25 bg-deep-sea/80 px-3 py-1 font-sans text-[0.5625rem] font-medium uppercase tracking-[0.18em] text-paper/85">
+              Illustration
+            </span>
+          </>
         )}
-
-        <span className="absolute left-4 top-4 rounded-full border border-paper/25 bg-deep-sea/80 px-3 py-1 font-sans text-[0.5625rem] font-medium uppercase tracking-[0.18em] text-paper/85">
-          {leadPhoto ? "Room" : "Illustration"}
-        </span>
 
         {state?.kind === "available" ? (
           <span className="absolute right-4 top-4 rounded-full border border-paper/25 bg-paper/95 px-3 py-1 font-sans text-[0.5625rem] font-semibold uppercase tracking-[0.16em] text-deep-sea">

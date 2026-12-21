@@ -30,6 +30,7 @@ import {
   SETTING_KEYS,
 } from "../src/modules/settings/booking-policy";
 import { inspectDatabase } from "./database-inspection";
+import { seedRoomPhotos } from "./room-photos-seed";
 
 const REQUIRED_SEED_TABLES = [
   "user",
@@ -71,6 +72,7 @@ type SeedSummary = {
   offers: number;
   rateRules: number;
   settings: number;
+  photos: number;
 };
 
 function assertCompleteMatrix(
@@ -212,6 +214,7 @@ async function seed(): Promise<void> {
     offers: 0,
     rateRules: 0,
     settings: 0,
+    photos: 0,
   };
 
   // -------------------------------------------------------------------------
@@ -314,6 +317,12 @@ async function seed(): Promise<void> {
       summary.baseRates += 1;
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Room photography (idempotent; also available alone via db:seed:photos)
+  // -------------------------------------------------------------------------
+  const photoSummary = await seedRoomPhotos(roomTypeIdBySlug);
+  summary.photos = photoSummary.photos;
 
   // -------------------------------------------------------------------------
   // Example seasonal rate rule (non-overlapping date-range override matrix)
@@ -465,6 +474,7 @@ async function seed(): Promise<void> {
   console.log(`  Staff accounts : ${summary.staffCreated} created, ${summary.staffUpdated} updated`);
   console.log(`  Room types     : ${summary.roomTypes}`);
   console.log(`  Rooms          : ${summary.rooms} (expected ${totalRoomCount})`);
+  console.log(`  Room photos    : ${summary.photos}`);
   console.log(`  Base rates     : ${summary.baseRates}`);
   console.log(`  Rate rules     : ${summary.rateRules}`);
   console.log(`  Offers         : ${summary.offers}`);
