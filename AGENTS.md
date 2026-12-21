@@ -15,3 +15,21 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Response Readability
+
+- Keep responses concise and easy to scan.
+- Use short paragraphs (2–4 lines maximum).
+- Prefer bullet points over dense paragraphs.
+- Use descriptive headings for long responses.
+- Bold important findings, decisions, warnings, and outcomes.
+- Separate completed work, remaining work, and blockers.
+- Avoid dumping long logs unless explicitly requested.
+- Summarize command outputs and include only relevant errors.
+- When reporting implementation progress, use:
+  1. What changed
+  2. Important implementation decisions
+  3. Tests executed and their actual results
+  4. Remaining issues or blockers
+- Never sacrifice technical accuracy for brevity.
+- Do not repeat information already established in the conversation.
