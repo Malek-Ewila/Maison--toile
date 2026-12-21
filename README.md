@@ -3,11 +3,12 @@
 A boutique-hotel booking prototype for a fictional eighteen-room house in Garden City, Cairo.
 Built with Next.js App Router, TypeScript, Tailwind CSS, Better Auth, MySQL on Railway and Drizzle ORM.
 
-> **Status: Day 1 foundation + Day 2 booking kernel.** The Day 1 foundation (schema, seeded
-> catalogue, staff auth/roles and design system) is complete. Day 2 adds the tested booking
-> kernel: guest-tier pricing, availability, 15-minute holds, demo deposit payments and automatic
-> confirmation, plus the cancellation request service. Guest storefront booking pages, staff
-> operational screens and admin editors arrive in later days.
+> **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront.** The Day 1
+> foundation (schema, seeded catalogue, staff auth/roles and design system) and the Day 2 booking
+> kernel are complete. Day 3 adds the read-only guest storefront: an editorial home page with live
+> stay search, a database-driven rooms listing, room detail pages, exact EGP price breakdowns,
+> cancellation-policy summaries and explicit demo-payment notices. Checkout, payments, reservation
+> creation, guest lookup and staff operational screens arrive in later days.
 
 ---
 
@@ -70,7 +71,9 @@ npm run dev
 
 | Surface | URL | Notes |
 | --- | --- | --- |
-| Guest site | http://localhost:3000 | Editorial landing page and design showcase (booking UI arrives later) |
+| Guest site | http://localhost:3000 | Editorial home with live stay search and selected rooms |
+| Rooms & suites | http://localhost:3000/rooms | Every active room type, with live availability and EGP pricing |
+| Room detail | http://localhost:3000/rooms/jasmine-classic | Gallery, amenities, policy, date-specific quote and breakdown |
 | Staff sign-in | http://localhost:3000/staff/login | Always-available local fallback |
 | Staff subdomain | http://staff.localhost:3000 | Host-rewritten to `/staff/*` by `src/proxy.ts` |
 | Staff front desk | http://localhost:3000/staff | Requires a signed-in, active staff account |
@@ -236,8 +239,8 @@ landing-page room preview.
   routes; it does not perform authorization.
 - **Auth endpoints:** `src/app/api/auth/[...all]/route.ts` via `toNextJsHandler(auth)`.
   Session cookies are HTTP-only with the prefix `maison-etoile`.
-- **Guests have no accounts.** Guest lookup (high-entropy reference + email) is a Day 2+ feature;
-  nothing guest-facing writes to the auth tables today.
+- **Guests have no accounts.** Guest lookup (high-entropy reference + email) is planned for a
+  later day; the Day 3 storefront is read-only and writes nothing to the auth tables.
 
 ### 4. Design system
 
@@ -265,11 +268,14 @@ fonts:
 
 Reusable primitives: `Button` (`primary`, `secondary`, `terracotta`, `ghost`, `onDark`),
 `Badge`, `Input`, `Wordmark`/`StarMark`, and SVG illustration plates (`RoomMotif`, one per room
-type). The pages are the Day 1 design showcase:
+type). Guest pages compose these through `SiteShell`:
 
-- `/` — editorial landing page: hero and arch illustration, house story, five-room preview with
-  base EGP rates, a Day 1 project ledger documenting typography and palette tokens, and footer.
-  No booking controls are presented as working.
+- `/` — Day 3 editorial home: hero and arch illustration, stay search, credo strip, house story,
+  selected rooms and closing invitation.
+- `/rooms` — all active room types from the database, live availability/pricing when dates are
+  supplied, and clear unavailable/over-capacity states.
+- `/rooms/[slug]` — room detail with gallery, amenities, policy summary, date-specific quote and
+  nightly breakdown; invalid or inactive slugs render a real not-found state.
 - `/staff/login` — split editorial sign-in with accessible labels, a generic error alert and
   development-only demo account fillers.
 - `/staff` and `/staff/admin` — authenticated staff shell and role-guarded placeholders that
@@ -305,6 +311,70 @@ cancellation mutation, with `guest`, `system` or `staff` actors (staff rows carr
 
 ---
 
+## What Day 3 includes (guest storefront)
+
+Day 3 is the public, read-only storefront. It consumes the Day 2 kernel and adds no schema changes,
+no booking mutations and no client-side pricing rules.
+
+| Route | Responsibility |
+| --- | --- |
+| `/` | Editorial home: hero, stay search, house story, three selected rooms live from the database, browse-all link, promise strip and contact footer. |
+| `/rooms` | All active room types ordered by the database. Without dates: main photo (or illustration fallback), description, capacity, key amenities, starting nightly rate and detail link. With dates: live availability, date-specific totals and per-room unavailable/over-capacity explanations. |
+| `/rooms/[slug]` | Active room detail with gallery, description, capacity, amenities, policy and payment summary, starting or date-specific price, full quote breakdown and a reusable stay-search form. Unknown or inactive slugs return 404 through `not-found.tsx`. |
+
+Key implementation details:
+
+- **Single pricing source.** Every quote comes from `searchAvailability` → `priceStay` in the Day 2
+  kernel. The storefront never recomputes rates, discounts, fees or deposits in UI or client code;
+  it only formats the returned integer-piastre `StayQuote`. Starting prices are the minimum base
+  rate read from `room_type_base_rates`.
+- **Stay search.** `src/modules/storefront/search.ts` validates `checkIn`, `checkOut` and `guests`
+  URL parameters, including calendar validity, check-out after check-in and guest bounds.
+  Hotel-local “today” comes from the `Africa/Cairo` booking setting. The client `StaySearchForm`
+  adds immediate validation and fills check-out to the next day without duplicating server rules.
+- **Availability semantics.** Valid searches call the existing `searchAvailability` service, so
+  expired holds are released by the Day 2 expiry path and capacity/availability rules stay in one
+  place. Invalid dates, past check-ins, unavailable room types and over-capacity parties each get
+  a clear explanation.
+- **Exact breakdown.** `PriceBreakdown` displays nightly rate, nights, subtotal, the single
+  eligible offer (or “None applied”), taxes/fees (“None configured” when zero), final total and
+  the deposit percentage/amount, plus an expandable night-by-night list with rate-rule labels and
+  per-night discounts.
+- **Policy and demo notices.** The cancellation notice and optional review fields come from the
+  `cancellation_policy` setting; deposit, hold, fees and auto-confirm facts come from the
+  `booking` setting. Every price surface repeats that payments are demo-only and no card is
+  charged.
+- **Gallery fallback.** `room_photos` has no seeded rows, so the room gallery renders original
+  `RoomMotif` illustrations and says photography is being prepared. Real `room_photos` rows are
+  used automatically when present.
+- **Read-only Day 3.** No checkout, hold, payment, reservation, cancellation or guest-lookup action
+  is wired into the storefront. Staff routes are unchanged.
+
+### Day 3 verification (this build)
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm test` — 12 files, 83 tests passed, including new storefront search, formatting and
+  stay-state tests.
+- `npm run build` — passed; `/`, `/rooms` and `/rooms/[slug]` are dynamic (`force-dynamic`), staff
+  and auth routes are unchanged.
+- `npm run db:check` after the suite and smoke checks — 21 tables, 1 migration; seeded Railway
+  counts unchanged (`room_types=5`, `rooms=18`, `room_photos=0`, `settings=2`) and all booking
+  tables empty.
+- Production-server HTTP smoke test (Railway-backed):
+  - `/` → 200 with stay search and selected rooms; `/rooms` → 200 with all five room types.
+  - `/rooms?checkIn=2026-12-22&checkOut=2026-12-25&guests=2` → 200 with five availability-aware
+    cards and exact totals.
+  - `/rooms/courtyard-suite?...` → 200 showing the 10% Golden Hour offer, subtotal EGP 37,800,
+    discount EGP 3,780, total EGP 34,020 and 25% deposit EGP 8,505, fees “None configured”.
+  - `/rooms/nile-view-deluxe?...` → 200 showing the Winter Peak 2026–27 rate override and total
+    EGP 33,840.
+  - Invalid date order, past check-in, five guests (over capacity) and an over-capacity detail
+    page were rendered with explicit messages; `/rooms/does-not-exist` returned 404 with the room
+    not-found page.
+
+---
+
 ## Project structure
 
 ```text
@@ -316,17 +386,21 @@ scripts/database-inspection.ts  Shared read-only metadata and row-count queries
 src/
   app/
     api/auth/[...all]/route.ts  Better Auth route handler
+    rooms/page.tsx              Day 3 rooms listing + live availability search
+    rooms/[slug]/page.tsx       Day 3 room detail + date-specific quote
+    rooms/[slug]/not-found.tsx  Room not-found state
     staff/login/                Sign-in screen (client form + server guard)
     staff/(protected)/          Protected layout, front desk, admin preview
-    globals.css                 Design tokens, base styles, utilities
+    globals.css                 Design tokens, base styles, utilities, reduced motion
     layout.tsx                  Fonts, metadata, root layout
-    page.tsx                    Day 1 editorial landing page
+    page.tsx                    Day 3 editorial home with stay search
   components/
     brand-mark.tsx              Star mark and wordmark
     room-motif.tsx              Abstract SVG room illustrations
     staff/sign-out-button.tsx
+    storefront/                 Site shell, search form, summary, room card, gallery, price breakdown, policy
     ui/                         Button, Input, Badge
-  content/catalog.ts            Seed + landing catalogue source of truth
+  content/catalog.ts            Seed + presentation catalogue source of truth
   db/
     config.ts                   Railway-aware URL parsing and strict TLS policy
     index.ts                    MySQL pool (verified TLS/private network, UTC session) + Drizzle client
@@ -337,12 +411,13 @@ src/
     payments/                   provider interface, demo adapter, deposit settlement
     pricing/                    pure pricing, percentage helpers, rate-rule creation
     settings/                   booking/cancellation policy schemas, defaults, DB service
+    storefront/                 read-only catalogue, URL search validation, stay state, formatting
   proxy.ts                      Host-based staff rewrite
-tests/                          Vitest suite: 11 files, 68 tests (unit + real-MySQL integration)
+tests/                          Vitest suite: 12 files, 83 tests (unit + real-MySQL integration)
 tests/helpers/                  Isolated booking fixtures and seed-staff lookup
 ```
 
-### Day 2 verification (this build)
+### Day 2 verification
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed.
@@ -409,8 +484,9 @@ Verified on Node.js 24.20.0.
 
 The following are **not implemented** in this build and must not be treated as working:
 
-- Guest storefront booking pages/UI, guest lookup and the signed guest cookie, and the guest
-  cancellation request UI (the cancellation request backend service exists in the Day 2 kernel).
+- Online checkout, the hold/payment/reservation flow and the guest cancellation request UI (the
+  Day 2 kernel services exist; the Day 3 storefront is read-only and creates no holds).
+- Guest lookup and the signed guest cookie (planned for a later day).
 - Staff operational screens: reservation search, phone bookings, check-in/check-out,
   modifications, room rack, room blocks, rate and offer editors.
 - Cancellation review UI and refund recording screens (the review/recording service exists in the
@@ -420,5 +496,5 @@ The following are **not implemented** in this build and must not be treated as w
 - A database-backed admin policy editor: the cancellation policy notice/rule fields exist in
   `settings` with non-committal defaults, but no editing UI is included.
 
-The `/staff`, `/staff/admin`, and landing-page sections describe these upcoming capabilities as
-placeholders only.
+The `/staff` and `/staff/admin` pages describe these upcoming capabilities as placeholders only.
+Storefront price panels state that checkout and payment open in the next chapter.
