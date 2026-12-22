@@ -3,12 +3,12 @@
 A boutique-hotel booking prototype for a fictional eighteen-room house in Garden City, Cairo.
 Built with Next.js App Router, TypeScript, Tailwind CSS, Better Auth, MySQL on Railway and Drizzle ORM.
 
-> **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront + Day 4 room
-> photography.** The Day 4 update replaces placeholder-only room visuals with 19 curated,
-> locally served photographs across all five room types, seeded idempotently into the existing
-> `room_photos` table, with a runtime fallback to the original `RoomMotif` illustrations if an
-> image fails to load. Checkout, payments, reservation creation, guest lookup and staff
-> operational screens arrive in later days.
+> **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront + room
+> photography + Day 4 guest booking flow.** Day 4 connects the storefront to the kernel:
+> guest details create a 15-minute hold, demo checkout routes success/decline/pending/error
+> through the existing payment adapter and settlement, confirmed stays show a copyable
+> reference, lookup requires reference + matching email, and guests can submit a cancellation
+> request without cancelling the reservation. Staff operational screens arrive in later days.
 
 ---
 
@@ -220,8 +220,8 @@ Design decisions baked into the schema:
   deadline/refund fields set to `null`.
 - **Two staff accounts** with Better Auth-compatible `credential` accounts and scrypt password
   hashes.
-- **Room photos (added Day 4):** 19 curated local photographs across the five room types; see
-  “What Day 4 includes” below.
+- **Room photos:** 19 curated local photographs across the five room types; see
+  “Room photography set” below.
 
 The catalogue source of truth is `src/content/catalog.ts`, shared by the seed script and the
 landing-page room preview.
@@ -352,7 +352,7 @@ Key implementation details:
   charged.
 - **Gallery fallback.** Original `RoomMotif` illustrations remain the fallback when no
   `room_photos` rows exist or when an image fails to load at runtime. Real `room_photos` rows are
-  used automatically when present (Day 4 seeded the curated set).
+  used automatically when present (the photography pass seeded the curated set).
 - **Read-only Day 3.** No checkout, hold, payment, reservation, cancellation or guest-lookup action
   is wired into the storefront. Staff routes are unchanged.
 
@@ -381,9 +381,9 @@ Key implementation details:
 
 ---
 
-## What Day 4 includes (room photography)
+## Room photography set (completed before the Day 4 guest flow)
 
-Day 4 replaces the placeholder-only room visuals with 19 curated, locally served photographs
+The photography pass replaced placeholder-only room visuals with 19 curated, locally served photographs
 across all five room types. The existing `room_photos` table is used as-is — no schema migration
 was needed — and the storefront layout, design system and pricing behaviour are unchanged.
 
@@ -445,7 +445,7 @@ attribution.
 | Atelier Terrace Suite | `04-sunlit-reading-nook.jpg` | Unsplash | https://unsplash.com/photos/sunlight-streams-through-plants-onto-a-chair-Y-95B4hj9Bk |
 | Atelier Terrace Suite | `05-outdoor-shower.jpg` | Unsplash | https://unsplash.com/photos/outdoor-shower-with-palm-trees-and-greenery-46ovTttDubE |
 
-### Day 4 verification (this build)
+### Photography verification
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed.
@@ -470,12 +470,93 @@ attribution.
 
 ---
 
+## What Day 4 includes (guest booking flow)
+
+Day 4 wires the Day 3 storefront to the Day 2 booking kernel. It uses the existing schema,
+pricing/hold/settlement/occupancy/cancellation services and design system — no schema migration,
+no guest accounts/OTP, no real payment provider and no staff screens (Days 5–6).
+
+| Route | Responsibility |
+| --- | --- |
+| `/rooms/[slug]/book` | Guest details form (full name, email, phone, optional requests) for an available stay. Re-checks live availability server-side, shows the exact quote and policy, then calls the existing `createBookingHold` service. Errors preserve the submitted details and stay on the form. |
+| `/booking/[reference]` | Secure booking view protected by the signed `me_guest_access` cookie. Pending holds show the server-derived countdown, demo checkout form and last-attempt summary. Confirmed reservations redirect to the confirmation page. Unauthorized requests see a privacy-preserving verification gate with no reservation details. |
+| `/booking/[reference]/confirmation` | Confirmation page for confirmed stays: copyable reference, immutable booking/price summary, policy and cancellation request section. Non-confirmed reservations redirect back to the booking view. |
+| `/lookup` | Reference + matching guest email lookup. A successful server-side match issues/refreshes the signed guest cookie scoped to that one reservation, then redirects to the booking view (or confirmation). Failed lookups reveal no reservation data. |
+
+Key implementation details:
+
+- **Signed guest cookie.** `src/modules/guest-access/token.ts` is a pure HMAC-SHA256 token
+  (`{v, rid, ref, iat, exp}`, no guest PII) signed with a purpose-separated key derived from
+  `BETTER_AUTH_SECRET`. The `server-only` wrapper in `src/lib/guest-access.ts` sets
+  `me_guest_access` as HttpOnly, SameSite=Lax, `Secure` in production, path `/`, with a 7-day
+  TTL. Verification also checks the token's reservation id and reference against the loaded
+  reservation.
+- **Hold creation and expiry.** The `createHoldAction` server action validates all fields
+  server-side, re-resolves the room and stay, calls `createGuestBookingHold` (which uses
+  `createBookingHold`), grants a cookie for the new reservation and redirects to
+  `/booking/[reference]`. The hold expiry comes only from the kernel's `holdExpiresAt`; the
+  countdown uses a server clock/skew offset and calls `router.refresh()` once at zero. Reloads
+  and retries never extend the hold. Loading an overdue pending reservation lazily calls
+  `releaseExpiredHolds` so an expired hold is released and rendered as expired.
+- **Demo checkout.** The checkout page uses the existing reservation/pricing snapshot.
+  `processGuestDemoPayment` (`src/modules/payments/guest-checkout.ts`) validates the demo
+  scenario, derives a deterministic idempotency key from the reservation id plus a
+  server-supplied attempt UUID, and routes through `processDepositPayment` and the existing
+  demo payment adapter. Only a settled `succeeded` payment with a `confirmed` reservation
+  redirects to confirmation. Declines, pending, provider errors, late payment after expiry,
+  lost ownership and already-confirmed attempts are recorded faithfully by the kernel and
+  rendered with clear guest-facing notices; none of the non-confirming outcomes confirms the
+  reservation. The UI clearly labels demo checkout (no card details, no real charge).
+- **Snapshot-only summaries.** `ReservationPriceBreakdown` and `BookingSummaryCard` render the
+  stored reservation totals, nightly rates, offer and deposit snapshot rather than recomputing
+  from current rates/offers. The room label is shown only for confirmed/checked-in/checked-out
+  stays. Dates and hotel-local times use the `booking` setting's timezone.
+- **Cancellation requests.** `BookingCancellationSection` (on both the booking view and the
+  confirmation page) requires a reason and calls the existing
+  `submitGuestCancellationRequest`. It never cancels the reservation, releases occupancy or
+  records a refund; duplicate requests are mapped to the kernel's duplicate error. Submitted,
+  approved and declined states are shown with the guest reason and policy snapshot.
+- **Storefront links and copy.** The room detail “Reserve these dates” CTA now links to the
+  booking form and preserves the stay query parameters. The home, header, footer and price
+  notices reflect the live hold/demo-checkout flow and link to booking lookup.
+- **Accessibility and states.** Editorial responsive layouts with labelled fields,
+  `aria-describedby` error text, live regions for action notices, a `role="timer"` countdown,
+  focus-visible controls, reduced-motion support and loading states for the booking, lookup
+  and guest-details routes.
+
+### Day 4 verification (this build)
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm test` — 15 files, 116 tests passed, including new `tests/guest-flow.test.ts` (guest
+  token signing/verification/tamper/expiry/PII, form validation and parsing, outcome
+  classification, idempotency keys, booking hrefs) and
+  `tests/guest-flow.integration.test.ts` (real-DB hold creation, snapshot immutability,
+  reference + email lookup, lazy expiry, payment success/decline/pending/error, replay
+  idempotency, late-payment exception, cancellation request preserving reservation/occupancy/
+  payment).
+- `npm run build` — passed (production build; storefront and booking routes dynamic).
+- Production-server headless Edge end-to-end check (`npm run e2e:guest-flow` against
+  `npm run start -- -p 3100`) — verified home/lookup links, room CTA
+  preserving stay query, server-side validation errors, hold creation and 15-minute expiry,
+  countdown, HttpOnly/SameSite guest cookie, reload not extending the hold, decline/pending/
+  provider-error outcomes not confirming, success redirecting to confirmation, copy-reference
+  control, cancellation request submission leaving reservation confirmed and occupancy intact,
+  privacy gate without cookie, failed lookup leaking nothing, successful lookup with uppercase
+  email restoring access, a 390px mobile viewport check with no horizontal overflow on
+  confirmation/lookup/home, and expired hold rendering without checkout and releasing
+  occupancy. Verification-created reservations were removed afterwards.
+- `npm run db:check` — seeded counts unchanged and all verification booking rows cleaned up.
+
+---
+
 ## Project structure
 
 ```text
 drizzle/                        Generated SQL migrations and Drizzle meta
 public/images/rooms/            Curated local room photographs by room-type slug
 scripts/seed.ts                 Guarded demo seed (catalogue, staff, settings, photos)
+scripts/e2e-guest-flow.ts       Headless-Edge guest booking journey check (`e2e:guest-flow`)
 scripts/seed-photos.ts          Photo-only idempotent seed CLI (`db:seed:photos`)
 scripts/room-photos-seed.ts     Shared room_photos upsert helper
 scripts/check-db.ts             Read-only database inspection CLI
@@ -486,7 +567,12 @@ src/
     api/auth/[...all]/route.ts  Better Auth route handler
     rooms/page.tsx              Day 3 rooms listing + live availability search
     rooms/[slug]/page.tsx       Day 3 room detail + date-specific quote
+    rooms/[slug]/book/          Day 4 guest details + hold creation page
     rooms/[slug]/not-found.tsx  Room not-found state
+    booking/[reference]/        Day 4 secure booking/checkout view
+    booking/[reference]/confirmation/  Day 4 confirmation page
+    booking/actions.ts          Day 4 server actions (hold, lookup, demo payment, cancellation request)
+    lookup/                     Day 4 reference + email lookup page
     staff/login/                Sign-in screen (client form + server guard)
     staff/(protected)/          Protected layout, front desk, admin preview
     globals.css                 Design tokens, base styles, utilities, reduced motion
@@ -495,24 +581,26 @@ src/
   components/
     brand-mark.tsx              Star mark and wordmark
     room-motif.tsx              Abstract SVG room illustrations
+    booking/                    Day 4 guest form, countdown, demo checkout, summary, copy control, cancellation, gate, loading
     staff/sign-out-button.tsx
     storefront/                 Site shell, search form, summary, room card, gallery, photo fallback, price breakdown, policy
-    ui/                         Button, Input, Badge
+    ui/                         Button, Input, Textarea, Badge
   content/catalog.ts            Seed + presentation catalogue source of truth
   content/room-photos.ts        Curated photo seed data (files, alt text, ordering)
   db/
     config.ts                   Railway-aware URL parsing and strict TLS policy
     index.ts                    MySQL pool (verified TLS/private network, UTC session) + Drizzle client
     schema/                     auth, catalog, inventory, pricing, booking, governance
-  lib/                          env, auth, auth-client, staff-session, roles, money, utils
+  lib/                          env, auth, auth-client, staff-session, roles, money, utils, guest-access cookie
   modules/
-    booking/                    dates, errors, audit, reference, occupancy, expiry, holds, availability, cancellations
-    payments/                   provider interface, demo adapter, deposit settlement
+    booking/                    dates, errors, audit, reference, occupancy, expiry, holds, availability, cancellations, guest-flow
+    guest-access/               signed guest capability token (HMAC-SHA256)
+    payments/                   provider interface, demo adapter, deposit settlement, guest-checkout
     pricing/                    pure pricing, percentage helpers, rate-rule creation
     settings/                   booking/cancellation policy schemas, defaults, DB service
     storefront/                 read-only catalogue, URL search validation, stay state, formatting
   proxy.ts                      Host-based staff rewrite
-tests/                          Vitest suite: 13 files, 86 tests (unit + real-MySQL integration)
+tests/                          Vitest suite: 15 files, 116 tests (unit + real-MySQL integration)
 tests/helpers/                  Isolated booking fixtures and seed-staff lookup
 ```
 
@@ -583,9 +671,9 @@ Verified on Node.js 24.20.0.
 
 The following are **not implemented** in this build and must not be treated as working:
 
-- Online checkout, the hold/payment/reservation flow and the guest cancellation request UI (the
-  Day 2 kernel services exist; the Day 3 storefront is read-only and creates no holds).
-- Guest lookup and the signed guest cookie (planned for a later day).
+- Real online card payment: checkout is explicitly demo-only and no card data is collected.
+- Guest accounts, passwords or OTP login (lookup uses reference + matching email and a signed
+  guest cookie for access to that one reservation).
 - Staff operational screens: reservation search, phone bookings, check-in/check-out,
   modifications, room rack, room blocks, rate and offer editors.
 - Cancellation review UI and refund recording screens (the review/recording service exists in the
@@ -596,4 +684,5 @@ The following are **not implemented** in this build and must not be treated as w
   `settings` with non-committal defaults, but no editing UI is included.
 
 The `/staff` and `/staff/admin` pages describe these upcoming capabilities as placeholders only.
-Storefront price panels state that checkout and payment open in the next chapter.
+Storefront, booking and confirmation surfaces clearly state that payment is a demo and no real
+card is charged.

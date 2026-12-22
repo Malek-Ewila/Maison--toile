@@ -7,6 +7,7 @@ const navItems = [
   { href: "/#house", label: "The house" },
   { href: "/rooms", label: "Rooms & suites" },
   { href: "/#plan", label: "Plan your stay" },
+  { href: "/lookup", label: "Find booking" },
   { href: "/#contact", label: "Contact" },
 ];
 
@@ -18,7 +19,7 @@ export function SiteHeader() {
           <Wordmark />
         </Link>
 
-        <nav aria-label="Primary" className="hidden items-center gap-7 md:flex lg:gap-9">
+        <nav aria-label="Primary" className="hidden items-center gap-5 lg:flex xl:gap-8">
           {navItems.map((item) => (
             <Link
               key={item.href}
@@ -30,10 +31,16 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+          <Link
+            href="/lookup"
+            className="hidden rounded-full px-2 py-2 font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-deep-sea transition-colors duration-300 hover:text-terracotta sm:inline lg:hidden"
+          >
+            My booking
+          </Link>
           <Link
             href="/rooms"
-            className="rounded-full px-2 py-2 font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-deep-sea transition-colors duration-300 hover:text-terracotta md:hidden"
+            className="rounded-full px-2 py-2 font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-deep-sea transition-colors duration-300 hover:text-terracotta lg:hidden"
           >
             Rooms
           </Link>

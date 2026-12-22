@@ -7,6 +7,7 @@ const wanderLinks = [
   { href: "/#house", label: "The house" },
   { href: "/rooms", label: "Rooms & suites" },
   { href: "/#plan", label: "Plan your stay" },
+  { href: "/lookup", label: "Find your booking" },
   { href: "/staff/login", label: "Staff entrance" },
 ];
 
@@ -76,7 +77,7 @@ export function SiteFooter() {
       <div className="border-t border-paper/10">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-6 font-sans text-[0.625rem] font-medium uppercase tracking-[0.16em] text-paper/70 sm:flex-row sm:items-center sm:justify-between lg:px-10">
           <p>© 2026 Maison Étoile · Fictional demo property</p>
-          <p>Live availability and EGP pricing · Checkout arrives next</p>
+          <p>Live availability, EGP pricing &amp; demo checkout · No real card charged</p>
         </div>
       </div>
     </footer>

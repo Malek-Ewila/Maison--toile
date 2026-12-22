@@ -23,6 +23,7 @@ import { getStorefrontRoomTypeBySlug } from "@/modules/storefront/catalog";
 import { formatPercent } from "@/modules/storefront/format";
 import {
   parseStayQuery,
+  roomBookingHref,
   roomDetailHref,
   stayFormDefaults,
   type RawSearchParams,
@@ -282,10 +283,19 @@ export default async function RoomDetailPage({ params, searchParams }: RoomDetai
 
                       <PriceBreakdown quote={stayState.quote} className="mt-5" />
 
-                      <p className="mt-5 border-t border-ink/10 pt-4 font-sans text-[0.75rem] leading-relaxed text-ink/70">
-                        Checkout and payment open in the next chapter. Searching this page is
-                        read-only: no hold is created and no reservation is stored.
-                      </p>
+                      <div className="mt-5 border-t border-ink/10 pt-4">
+                        <Link
+                          href={roomBookingHref(roomType.slug, activeQuery)}
+                          className={buttonVariants({ variant: "primary", size: "lg" })}
+                        >
+                          Reserve these dates
+                        </Link>
+                        <p className="mt-3 font-sans text-[0.75rem] leading-relaxed text-ink/70">
+                          Continuing creates a {settings.holdMinutes}-minute hold with the
+                          price above, then takes you to demo checkout. No payment is taken
+                          yet and no real card is charged.
+                        </p>
+                      </div>
                     </>
                   ) : stayState?.kind === "unavailable" ? (
                     <>

@@ -61,3 +61,21 @@ export function formatPercent(value: string | number): string {
   }
   return `${percentFormat.format(numeric)}%`;
 }
+
+/** Format an instant in the hotel timezone, e.g. "22 Dec, 14:32". */
+export function formatHotelDateTime(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+/** Friendly short city label from an IANA timezone such as `Africa/Cairo`. */
+export function timeZoneCityLabel(timeZone: string): string {
+  const city = timeZone.split("/").pop() ?? timeZone;
+  return city.replace(/_/g, " ");
+}

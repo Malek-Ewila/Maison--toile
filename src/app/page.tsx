@@ -93,8 +93,8 @@ export default async function HomePage() {
             </div>
 
             <p className="mt-5 max-w-lg font-sans text-[0.75rem] leading-relaxed text-ink/70">
-              Live availability and exact EGP rates. Checkout and payment arrive in the next
-              chapter.
+              Live availability, exact EGP rates, a {settings.holdMinutes}-minute hold and demo
+              checkout. No real card is ever charged.
             </p>
 
             <dl className="mt-12 grid max-w-lg grid-cols-3 gap-6 border-t border-brass/35 pt-6">
@@ -300,6 +300,16 @@ export default async function HomePage() {
                 <li>{feesLabel}</li>
                 <li>{settings.autoConfirmOnline ? "Instant confirmation" : "Staff-reviewed"}</li>
               </ul>
+
+              <p className="mt-4 font-sans text-[0.72rem] leading-relaxed text-paper/65">
+                Already have a reference?{" "}
+                <Link
+                  href="/lookup"
+                  className="font-semibold uppercase tracking-[0.14em] text-paper underline decoration-brass/60 underline-offset-4 transition-colors hover:text-brass"
+                >
+                  Find your booking
+                </Link>
+              </p>
             </div>
           </div>
         </div>
@@ -454,8 +464,9 @@ export default async function HomePage() {
               </span>
             </h2>
             <p className="mt-6 max-w-xl font-serif text-[1.08rem] leading-[1.75] text-ink/70">
-              Search live availability, read every line of the price, then explore the room
-              that feels most like yours.
+              Search live availability, read every line of the price, hold your room for{" "}
+              {settings.holdMinutes} minutes and finish at demo checkout — no real payment is
+              taken.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <a href="#plan" className={buttonVariants({ variant: "primary", size: "lg" })}>

@@ -23,3 +23,11 @@ export function generateReservationReference(): string {
 export function isValidReservationReference(value: string): boolean {
   return REFERENCE_PATTERN.test(value);
 }
+
+/**
+ * Guest-entered references are forgiving about case and stray whitespace, but
+ * the stored/compared form is always the canonical uppercase `ME-...` string.
+ */
+export function normalizeReservationReference(value: string): string {
+  return value.trim().toUpperCase().replace(/\s+/g, "");
+}

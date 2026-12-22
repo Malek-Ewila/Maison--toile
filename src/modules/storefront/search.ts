@@ -121,6 +121,14 @@ export function roomDetailHref(slug: string, query?: StayQuery | null): string {
   return `${path}?${stayQuerySearchParams(query).toString()}`;
 }
 
+export function roomBookingHref(slug: string, query?: StayQuery | null): string {
+  const path = `/rooms/${encodeURIComponent(slug)}/book`;
+  if (!query) {
+    return path;
+  }
+  return `${path}?${stayQuerySearchParams(query).toString()}`;
+}
+
 /** Values safe to hand to a date/number input while a guest corrects a search. */
 export function stayFormDefaults(raw: RawSearchParams): StayFormDefaults {
   const checkIn = readRawValue(raw, STAY_QUERY_PARAMS.checkIn);
