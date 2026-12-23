@@ -22,7 +22,7 @@ export type CreateRateRuleInput = {
   createdByUserId?: string | null;
 };
 
-function validateCompleteMatrix(
+export function validateCompleteMatrix(
   rates: Record<number, number>,
   maxGuests: number,
   label: string,
@@ -53,7 +53,7 @@ function validateCompleteMatrix(
   });
 }
 
-async function createRateRuleInTransaction(
+export async function createRateRuleInTransaction(
   tx: DbExecutor,
   input: CreateRateRuleInput,
 ): Promise<PricingRateRule> {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 
@@ -43,6 +43,8 @@ export type BookingTestFixture = {
   roomIds: string[];
   rooms: Array<{ id: string; label: string }>;
   offers: Array<{ id: string; name: string }>;
+  trackEntityId: (entityId: string) => void;
+  addCleanup: (hook: () => Promise<void>) => void;
   cleanup: () => Promise<void>;
 };
 
@@ -142,61 +144,107 @@ export async function createBookingFixture(
   }
 
   let cleanedUp = false;
+  const cleanupHooks: Array<() => Promise<void>> = [];
+  const trackedEntityIds = new Set<string>();
   const cleanup = async () => {
     if (cleanedUp) {
       return;
     }
     cleanedUp = true;
 
+    for (const hook of cleanupHooks.splice(0).reverse()) {
+      try {
+        await hook();
+      } catch (error) {
+        console.error("Fixture cleanup hook failed", error);
+      }
+    }
+
+    const roomRows = await db
+      .select({ id: schema.rooms.id })
+      .from(schema.rooms)
+      .where(eq(schema.rooms.roomTypeId, roomTypeId));
+    const roomIds = Array.from(
+      new Set([...rooms.map((room) => room.id), ...roomRows.map((room) => room.id)]),
+    );
     const reservationRows = await db
       .select({ id: schema.reservations.id })
       .from(schema.reservations)
-      .where(eq(schema.reservations.roomTypeId, roomTypeId));
+      .where(
+        or(
+          eq(schema.reservations.roomTypeId, roomTypeId),
+          inArray(schema.reservations.roomId, roomIds),
+        ),
+      );
     const reservationIds = reservationRows.map((row) => row.id);
-
-    await db.delete(schema.roomOccupancy).where(inArray(schema.roomOccupancy.roomId, rooms.map((room) => room.id)));
-    if (reservationIds.length > 0) {
-      await db.delete(schema.roomOccupancy).where(inArray(schema.roomOccupancy.reservationId, reservationIds));
-      await db.delete(schema.auditLogs).where(inArray(schema.auditLogs.reservationId, reservationIds));
-      await db.delete(schema.reservations).where(inArray(schema.reservations.id, reservationIds));
-    }
 
     const ruleRows = await db
       .select({ id: schema.rateRules.id })
       .from(schema.rateRules)
       .where(eq(schema.rateRules.roomTypeId, roomTypeId));
-    if (ruleRows.length > 0) {
-      await db.delete(schema.rateRuleRates).where(
-        inArray(
-          schema.rateRuleRates.rateRuleId,
-          ruleRows.map((rule) => rule.id),
-        ),
-      );
-      await db.delete(schema.rateRules).where(
-        inArray(
-          schema.rateRules.id,
-          ruleRows.map((rule) => rule.id),
-        ),
-      );
+    const ruleIds = ruleRows.map((rule) => rule.id);
+
+    const blockRows = await db
+      .select({ id: schema.roomBlocks.id })
+      .from(schema.roomBlocks)
+      .where(inArray(schema.roomBlocks.roomId, roomIds));
+    const blockIds = blockRows.map((block) => block.id);
+
+    const linkedOfferRows = await db
+      .select({ offerId: schema.offerRoomTypes.offerId })
+      .from(schema.offerRoomTypes)
+      .where(eq(schema.offerRoomTypes.roomTypeId, roomTypeId));
+    const offerIds = Array.from(
+      new Set([...offers.map((offer) => offer.id), ...linkedOfferRows.map((row) => row.offerId)]),
+    );
+
+    const auditEntityIds = [
+      roomTypeId,
+      ...roomIds,
+      ...ruleIds,
+      ...blockIds,
+      ...offerIds,
+      ...trackedEntityIds,
+    ];
+
+    await db.delete(schema.roomOccupancy).where(inArray(schema.roomOccupancy.roomId, roomIds));
+    if (reservationIds.length > 0) {
+      await db
+        .delete(schema.roomOccupancy)
+        .where(inArray(schema.roomOccupancy.reservationId, reservationIds));
+      await db
+        .delete(schema.auditLogs)
+        .where(
+          or(
+            inArray(schema.auditLogs.reservationId, reservationIds),
+            inArray(schema.auditLogs.entityId, auditEntityIds),
+          ),
+        );
+      await db.delete(schema.reservations).where(inArray(schema.reservations.id, reservationIds));
+    } else {
+      await db
+        .delete(schema.auditLogs)
+        .where(inArray(schema.auditLogs.entityId, auditEntityIds));
     }
 
-    if (offers.length > 0) {
-      await db.delete(schema.offerRoomTypes).where(
-        inArray(
-          schema.offerRoomTypes.offerId,
-          offers.map((offer) => offer.id),
-        ),
-      );
-      await db.delete(schema.offers).where(
-        inArray(
-          schema.offers.id,
-          offers.map((offer) => offer.id),
-        ),
-      );
+    if (blockIds.length > 0) {
+      await db.delete(schema.roomBlocks).where(inArray(schema.roomBlocks.id, blockIds));
+    }
+
+    if (ruleIds.length > 0) {
+      await db.delete(schema.rateRuleRates).where(inArray(schema.rateRuleRates.rateRuleId, ruleIds));
+      await db.delete(schema.rateRules).where(inArray(schema.rateRules.id, ruleIds));
+    }
+
+    if (offerIds.length > 0) {
+      await db
+        .delete(schema.offerRoomTypes)
+        .where(inArray(schema.offerRoomTypes.offerId, offerIds));
+      await db.delete(schema.offers).where(inArray(schema.offers.id, offerIds));
     }
 
     await db.delete(schema.roomTypeBaseRates).where(eq(schema.roomTypeBaseRates.roomTypeId, roomTypeId));
-    await db.delete(schema.rooms).where(eq(schema.rooms.roomTypeId, roomTypeId));
+    await db.delete(schema.rooms).where(inArray(schema.rooms.id, roomIds));
     await db.delete(schema.roomTypes).where(eq(schema.roomTypes.id, roomTypeId));
   };
 
@@ -207,6 +255,12 @@ export async function createBookingFixture(
     roomIds: rooms.map((room) => room.id),
     rooms,
     offers,
+    trackEntityId: (entityId) => {
+      trackedEntityIds.add(entityId);
+    },
+    addCleanup: (hook) => {
+      cleanupHooks.push(hook);
+    },
     cleanup,
   };
 }

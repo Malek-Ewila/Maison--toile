@@ -4,11 +4,14 @@ A boutique-hotel booking prototype for a fictional eighteen-room house in Garden
 Built with Next.js App Router, TypeScript, Tailwind CSS, Better Auth, MySQL on Railway and Drizzle ORM.
 
 > **Status: Day 1 foundation + Day 2 booking kernel + Day 3 guest storefront + room
-> photography + Day 4 guest booking flow.** Day 4 connects the storefront to the kernel:
-> guest details create a 15-minute hold, demo checkout routes success/decline/pending/error
-> through the existing payment adapter and settlement, confirmed stays show a copyable
-> reference, lookup requires reference + matching email, and guests can submit a cancellation
-> request without cancelling the reservation. Staff operational screens arrive in later days.
+> photography + Day 4 guest booking flow + Day 5 reception operations + Day 6 admin
+> controls & reporting.** Day 5 adds the receptionist workspace: today's arrivals and
+> departures, the 18-room rack calendar, reservation search and detail, phone bookings,
+> modifications with repricing, check-in/check-out, cancellation review and direct staff
+> cancellation. Day 6 adds the administrator workspace: room types and rooms, base and
+> date-range rate matrices, single-best offers, room blocks, stay-date occupancy and net
+> room revenue reports, and the attributed activity log. No schema migration was needed for
+> either day.
 
 ---
 
@@ -550,6 +553,132 @@ Key implementation details:
 
 ---
 
+## What Day 5 includes (reception operations)
+
+Day 5 turns the protected staff area into the front-desk workspace. Every business operation
+reuses the Day 2 booking kernel (pricing, availability, occupancy, hold lifecycle, payments,
+cancellation rules) and the existing schema. No migration was needed.
+
+| Route | Responsibility |
+| --- | --- |
+| `/staff` | Today dashboard: arrivals, departures, in-house stays and pending cancellation requests for the hotel-local date, with links to the room rack and phone booking. |
+| `/staff/calendar` | 18-room rack calendar over configurable nights (default 7): per-room/night reservation, pending-hold, checked-in/out and block states, with earlier/later/today navigation and a start-date selector. |
+| `/staff/bookings` | Reservation search by reference, guest name, phone or email plus status filter; expired online holds are released before results load. |
+| `/staff/bookings/new` | Staff phone booking form: same guest validation, availability, guest capacity, pricing, offer and snapshot rules as the online flow; bookings are confirmed immediately with `source: "phone"`, no hold deadline and no payment rows. |
+| `/staff/bookings/[id]` | Reservation detail: stay summary, nightly price snapshot, payments, cancellation requests and audit trail; modify, check-in/check-out, direct-cancel and cancellation-review actions as permitted by status. |
+| `/staff/cancellations` | Pending guest cancellation-request queue and recent approve/decline decisions with recorded refunds. |
+
+Key implementation details:
+
+- **Role guards.** `requireStaff()` protects every route, and `assertActiveStaff` re-checks the
+  actor inside every service mutation so inactive/unknown actors are rejected server-side even
+  outside the UI. Admin-only pages use `requireAdmin()`.
+- **Phone bookings.** `createPhoneBooking` validates the guest and reuses the pricing/availability
+  kernel to write the reservation, night snapshots, occupancy and audit row atomically. It is
+  immediately `confirmed`, creates no payment rows and charges no online deposit.
+- **Modification with rollback.** `modifyReservation` accepts only `pending_payment`/`confirmed`
+  stays before check-in. In one transaction it locks the room and occupancy, re-prices the new
+  stay with the pricing kernel, replaces reservation nights and occupancy, updates totals and
+  writes `reservation.modified`. Any overlap, capacity or validation failure rolls everything
+  back, leaving the original stay, snapshots and payment rows unchanged.
+- **Check-in / check-out.** `checkInReservation` requires a `confirmed` stay that owns all its
+  nights, moves it to `checked_in` and keeps occupancy; `checkOutReservation` requires
+  `checked_in`, moves it to `checked_out` and keeps occupancy. Both are transactional and audited.
+- **Cancellation review and direct cancel.** Reviewing a submitted request requires a staff reason
+  and a refund decision (`none`, `partial`, `full`), records `refund_status =
+  recorded_not_processed` and the amount without touching payment rows; approval releases
+  reservation occupancy while decline preserves it. Direct staff cancellation is rejected while a
+  submitted guest request exists, otherwise records an approved staff-initiated cancellation with
+  reason/refund decision, releases occupancy, preserves payment rows and writes an audit row.
+- **Shared UI.** Reservation labels, tones, notice codes and audit labels live in
+  `src/modules/staff/presentation.ts`; forms and action controls in `src/components/staff/` call
+  server actions in `src/app/staff/actions.ts`, which validate server-side and redirect with
+  notice codes.
+
+---
+
+## What Day 6 includes (admin controls & reporting)
+
+Day 6 adds the administrator-only workspace under `/staff/admin` with services in
+`src/modules/admin/`. It reuses the pricing/availability kernel and existing schema — no
+migration.
+
+| Route | Responsibility |
+| --- | --- |
+| `/staff/admin` | Overview: inventory counts, pricing/offer summary, recent activity and quick links. |
+| `/staff/admin/rooms` | Room-type management (name, slug, description, max guests, amenities, complete base-rate matrix, active) and physical room management (label, type, notes, active). |
+| `/staff/admin/rates` | Base rate matrices per room type and guest count, plus date-range rate-rule matrices with per-room-type overlap rejection and delete. |
+| `/staff/admin/offers` | Single-best percentage offers: create, edit, activate/deactivate and delete with room-type links, stay-date window and minimum nights. |
+| `/staff/admin/blocks` | Create and release room blocks, which write block-owned occupancy without touching reservations. |
+| `/staff/admin/reports` | Stay-date report over a validated range (max 366 nights): booked room-nights, blocked room-nights, occupancy, net room revenue and average net nightly rate, as summary plus night-by-night rows. |
+| `/staff/admin/activity` | Newest-first audit log with action filter, text search and actor attribution. |
+
+Key implementation details:
+
+- **Admin authorization.** Every page calls `requireAdmin()`, and every service mutation calls
+  `assertActiveAdmin` before any change, so receptionists, inactive users and unknown actors are
+  rejected server-side and produce no partial mutations or audit rows.
+- **Inventory guardrails.** Room types validate a complete `1..maxGuests` rate matrix (positive
+  integer piastres), enforce unique slugs, block lowering `maxGuests` below the guest count of an
+  active reservation, and prune obsolete base/rule rows when the guest limit drops. Physical rooms
+  enforce unique labels; changing a room's type is refused once the room has reservation or
+  occupancy history. Deactivating a room or room type leaves existing reservations, snapshots and
+  occupancy untouched.
+- **Pricing without duplication.** Base-rate and rate-rule changes reuse the pricing kernel and
+  audit before/after values. Date-range rules validate a complete matrix per room type and reject
+  any overlapping range for the same room type; concurrent creations are serialised by a room-type
+  lock so exactly one succeeds. Rate-rule creation is shared with the existing pricing module via
+  `createRateRuleInTransaction`.
+- **Offers never stack.** Offers validate `0 < discountPercent <= 100`, `minNights >= 1`,
+  `validFrom <= validTo` and at least one room type. The pricing kernel still applies only the
+  single best eligible offer, and editing or deactivating an offer never rewrites saved
+  reservation/night snapshots.
+- **Blocks and double-booking protection.** `createRoomBlock` locks the room, checks every selected
+  night against reservation- and block-owned occupancy, then transactionally inserts the block and
+  its occupancy rows; conflicts raise `RoomBlockConflictError` and leave no rows. `releaseRoomBlock`
+  removes only block-owned occupancy and the block itself, leaving reservation occupancy, nights
+  and payments intact. Blocks never invalidate reservations, and a block-vs-phone-booking race
+  admits only one owner for each night.
+- **Report accuracy.** `getStayDateReport` reads `reservation_nights` snapshots for `confirmed`,
+  `checked_in` and `checked_out` reservations only (pending holds, cancellations, expired holds and
+  blocks are excluded from booked revenue), distributes net room revenue by stay date, reports
+  blocked room-nights separately, and computes occupancy against active rooms in active room types
+  × nights. Range validation requires `startDate <= endDate` and caps the report at 366 nights.
+- **Attribution.** All Day 5/6 mutations write `audit_logs` rows with the acting staff user id and
+  entity metadata; admin services use `pricing.*`, `catalog.*`, `offer.*` and `room_block.*`
+  actions while reservation flows use `reservation.*` and `cancellation.*`. Activity text search
+  escapes `%`/`_` wildcards and orders results newest-first.
+
+### Day 5 & 6 verification (this build)
+
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm test` — 17 files, 134 tests passed. New real-MySQL suites:
+  - `tests/staff-reception.integration.test.ts` (9 tests): phone booking snapshots/no payment
+    rows/audit, capacity/date/staff authorization, overlap and concurrent race, modification
+    repricing with occupancy replacement and preserved payments, transactional rollback on an
+    occupied target, post-check-in modification rejection, check-in/check-out lifecycle and audit,
+    direct cancellation plus submitted-request block, and reception read models.
+  - `tests/admin-controls.integration.test.ts` (9 tests): admin authorization across domains,
+    room-type matrix/slug/max-guests guardrails with frozen reservation snapshots, rate-rule
+    non-overlap/adjacency/concurrency/delete, offer validation + single best + non-stacking +
+    frozen snapshots, room labels/type-change history/deactivation preserving reservations, block
+    conflicts/occupancy/release and block-vs-booking race, stay-date report exclusions/accuracy/
+    range validation, and activity log order/filtering/attribution.
+- `npm run build` — passed; all staff and admin routes compiled as dynamic.
+- Production-server smoke check (`npm run start -- -p 3000`): anonymous `/staff*` redirect to
+  `/staff/login`; seeded administrator gets 200 on all reception and admin pages including a valid
+  report range and a visible validation error for an invalid range; seeded receptionist gets 200
+  on reception pages and 307 `/staff?forbidden=admin` on every admin page; production login page
+  omits demo passwords; sign-out revokes subsequent `/staff` access; untrusted-origin sign-in
+  returns 403.
+- `npm run db:check` — 21 tables, 1 migration; seeded baseline counts unchanged (5 room types,
+  18 rooms, 14 base rates, 1 rate rule, 3 rule rates, 1 offer, 2 offer links, 2 staff, 2 settings,
+  19 photos), zero reservation/payment/occupancy/block/audit/session rows, and all test fixtures
+  cleaned up.
+
+---
+
 ## Project structure
 
 ```text
@@ -574,15 +703,19 @@ src/
     booking/actions.ts          Day 4 server actions (hold, lookup, demo payment, cancellation request)
     lookup/                     Day 4 reference + email lookup page
     staff/login/                Sign-in screen (client form + server guard)
-    staff/(protected)/          Protected layout, front desk, admin preview
+    staff/actions.ts            Day 5 reception server actions (phone booking, modify, check-in/out, cancellation review, direct cancel)
+    staff/(protected)/          Protected staff layout, Day 5 front desk, calendar, bookings, cancellations
+    staff/(protected)/admin/    Day 6 admin overview, rooms, blocks, rates, offers, reports, activity
+    staff/admin/actions.ts      Day 6 admin server actions (inventory, pricing, offers, blocks)
     globals.css                 Design tokens, base styles, utilities, reduced motion
     layout.tsx                  Fonts, metadata, root layout
     page.tsx                    Day 3 editorial home with stay search
   components/
+    admin/                      Day 6 admin form primitives, inventory/rate/offer/block forms, page header
     brand-mark.tsx              Star mark and wordmark
     room-motif.tsx              Abstract SVG room illustrations
     booking/                    Day 4 guest form, countdown, demo checkout, summary, copy control, cancellation, gate, loading
-    staff/sign-out-button.tsx
+    staff/                      Day 5 phone booking form, modification, check-in/out, direct cancel, cancellation review, notice, submit button, sign-out
     storefront/                 Site shell, search form, summary, room card, gallery, photo fallback, price breakdown, policy
     ui/                         Button, Input, Textarea, Badge
   content/catalog.ts            Seed + presentation catalogue source of truth
@@ -593,14 +726,17 @@ src/
     schema/                     auth, catalog, inventory, pricing, booking, governance
   lib/                          env, auth, auth-client, staff-session, roles, money, utils, guest-access cookie
   modules/
-    booking/                    dates, errors, audit, reference, occupancy, expiry, holds, availability, cancellations, guest-flow
+    admin/                      Day 6 inventory, pricing/offer controls, room blocks, stay-date reports, activity log, read models
+    booking/                    dates, errors, audit, reference, occupancy, expiry, holds, availability, cancellations, guest-flow, staff-bookings
     guest-access/               signed guest capability token (HMAC-SHA256)
     payments/                   provider interface, demo adapter, deposit settlement, guest-checkout
     pricing/                    pure pricing, percentage helpers, rate-rule creation
+    reception/                  Day 5 read models (today dashboard, room rack, reservation search/detail, cancellation queue)
     settings/                   booking/cancellation policy schemas, defaults, DB service
+    staff/                      Day 5 staff authorization and shared reception presentation labels
     storefront/                 read-only catalogue, URL search validation, stay state, formatting
   proxy.ts                      Host-based staff rewrite
-tests/                          Vitest suite: 15 files, 116 tests (unit + real-MySQL integration)
+tests/                          Vitest suite: 17 files, 134 tests (unit + real-MySQL integration)
 tests/helpers/                  Isolated booking fixtures and seed-staff lookup
 ```
 
