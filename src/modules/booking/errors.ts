@@ -87,6 +87,42 @@ export class ReservationNotCancellableError extends BookingError {
   }
 }
 
+export class ReservationNotModifiableError extends BookingError {
+  constructor(message = "Only pending or confirmed reservations can be modified before check-in.") {
+    super("RESERVATION_NOT_MODIFIABLE", message);
+  }
+}
+
+export class InvalidReservationTransitionError extends BookingError {
+  constructor(message = "That reservation status transition is not allowed.") {
+    super("INVALID_RESERVATION_TRANSITION", message);
+  }
+}
+
+export class RoomBlockConflictError extends BookingError {
+  constructor(message = "The room already has a reservation or block on one or more selected nights.") {
+    super("ROOM_BLOCK_CONFLICT", message);
+  }
+}
+
+export class RoomBlockNotFoundError extends BookingError {
+  constructor(message = "Room block was not found.") {
+    super("ROOM_BLOCK_NOT_FOUND", message);
+  }
+}
+
+export class OfferNotFoundError extends BookingError {
+  constructor(message = "Offer was not found.") {
+    super("OFFER_NOT_FOUND", message);
+  }
+}
+
+export class RoomNotFoundError extends BookingError {
+  constructor(message = "Room was not found.") {
+    super("ROOM_NOT_FOUND", message);
+  }
+}
+
 export class StaffAuthorizationError extends BookingError {
   constructor(message = "Only an active staff member may perform this action.") {
     super("STAFF_UNAUTHORIZED", message);

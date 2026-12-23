@@ -26,12 +26,30 @@ export default async function StaffProtectedLayout({
             <Link href="/staff" aria-label="Maison Étoile staff desk" className="shrink-0">
               <Wordmark />
             </Link>
-            <nav aria-label="Staff" className="hidden items-center gap-6 sm:flex">
+            <nav aria-label="Staff" className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <Link
                 href="/staff"
                 className="font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-deep-sea transition-colors hover:text-terracotta"
               >
-                Front desk
+                Today
+              </Link>
+              <Link
+                href="/staff/calendar"
+                className="font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-deep-sea transition-colors hover:text-terracotta"
+              >
+                Room rack
+              </Link>
+              <Link
+                href="/staff/bookings"
+                className="font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-deep-sea transition-colors hover:text-terracotta"
+              >
+                Reservations
+              </Link>
+              <Link
+                href="/staff/cancellations"
+                className="font-sans text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-deep-sea transition-colors hover:text-terracotta"
+              >
+                Cancellations
               </Link>
               {isAdmin ? (
                 <Link
@@ -63,7 +81,7 @@ export default async function StaffProtectedLayout({
 
       <footer className="border-t border-ink/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-4 font-sans text-[0.625rem] font-medium uppercase tracking-[0.14em] text-ink/45">
-          <p>Maison Étoile · Staff desk · Day 1 foundation</p>
+          <p>Maison Étoile · Staff desk · Reception operations</p>
           <Link href="/" className="transition-colors hover:text-terracotta">
             Guest website ↗
           </Link>

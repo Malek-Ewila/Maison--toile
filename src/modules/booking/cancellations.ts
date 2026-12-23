@@ -20,6 +20,7 @@ import {
   StaffAuthorizationError,
 } from "./errors";
 import { writeAuditLog } from "./audit";
+import { releaseExpiredHoldsInTransaction } from "./expiry";
 
 export type SubmitCancellationRequestInput = {
   reservationId: string;
@@ -149,9 +150,9 @@ export type ReviewCancellationRequestResult = {
 async function loadActiveStaff(
   executor: DbExecutor,
   userId: string,
-): Promise<{ id: string; role: string }> {
+): Promise<{ id: string; name: string; role: string }> {
   const [staff] = await executor
-    .select({ id: user.id, role: user.role, active: user.active })
+    .select({ id: user.id, name: user.name, role: user.role, active: user.active })
     .from(user)
     .where(eq(user.id, userId))
     .limit(1);
@@ -160,7 +161,7 @@ async function loadActiveStaff(
     throw new StaffAuthorizationError();
   }
 
-  return staff;
+  return { id: staff.id, name: staff.name, role: staff.role };
 }
 
 /**
@@ -359,6 +360,168 @@ export async function reviewCancellationRequest(
       staffReason,
       refundDecision: finalRefundDecision,
       refundAmountMinor: finalRefundAmount,
+      refundStatus: "recorded_not_processed",
+    };
+  });
+}
+
+export type StaffCancelReservationInput = {
+  reservationId: string;
+  actorUserId: string;
+  staffReason: string;
+  refundDecision: RefundDecision;
+  refundAmountMinor: number;
+};
+
+export type StaffCancelReservationResult = {
+  requestId: string;
+  reservationId: string;
+  status: "approved";
+  reservationStatus: "cancelled";
+  reviewedByUserId: string;
+  reviewedAt: Date;
+  staffReason: string;
+  refundDecision: RefundDecision;
+  refundAmountMinor: number;
+  refundStatus: "recorded_not_processed";
+};
+
+/**
+ * Direct staff cancellation under the same rules as approving a guest request:
+ * active staff only, cancellable status only, required staff reason, recorded
+ * refund decision with refund_status = recorded_not_processed, occupancy
+ * released and payments untouched.
+ */
+export async function cancelReservationByStaff(
+  input: StaffCancelReservationInput,
+  options: { now?: Date } = {},
+): Promise<StaffCancelReservationResult> {
+  const reservationId = input.reservationId?.trim();
+  const actorUserId = input.actorUserId?.trim();
+  const staffReason = input.staffReason?.trim();
+
+  if (!reservationId || reservationId.length > 36) {
+    throw new BookingValidationError("A valid reservation id is required.");
+  }
+  if (!actorUserId) {
+    throw new StaffAuthorizationError();
+  }
+  if (!staffReason || staffReason.length > 4000) {
+    throw new BookingValidationError("A staff reason is required.");
+  }
+  if (!["none", "partial", "full"].includes(input.refundDecision)) {
+    throw new BookingValidationError("A refund decision is required to cancel a reservation.");
+  }
+  if (!Number.isInteger(input.refundAmountMinor) || input.refundAmountMinor < 0) {
+    throw new BookingValidationError("Refund amount must be a non-negative integer in piastres.");
+  }
+  if (input.refundDecision === "none" && input.refundAmountMinor !== 0) {
+    throw new BookingValidationError("A refund decision of none requires a zero refund amount.");
+  }
+  if (input.refundDecision !== "none" && input.refundAmountMinor <= 0) {
+    throw new BookingValidationError(
+      "Partial or full refund decisions require a positive refund amount.",
+    );
+  }
+
+  const at = normalizeBookingTimestamp(options.now ?? new Date());
+
+  return db.transaction(async (tx) => {
+    await releaseExpiredHoldsInTransaction(tx, at);
+
+    const [reservation] = await tx
+      .select()
+      .from(reservations)
+      .where(eq(reservations.id, reservationId))
+      .limit(1)
+      .for("update");
+
+    if (!reservation) {
+      throw new ReservationNotFoundError();
+    }
+
+    const actor = await loadActiveStaff(tx, actorUserId);
+
+    if (reservation.status !== "pending_payment" && reservation.status !== "confirmed") {
+      throw new ReservationNotCancellableError(
+        "Only pending or confirmed reservations can be cancelled.",
+      );
+    }
+
+    const [submitted] = await tx
+      .select({ id: cancellationRequests.id })
+      .from(cancellationRequests)
+      .where(
+        and(
+          eq(cancellationRequests.reservationId, reservation.id),
+          eq(cancellationRequests.status, "submitted"),
+        ),
+      )
+      .limit(1);
+
+    if (submitted) {
+      throw new CancellationRequestDuplicateError(
+        "This reservation already has a submitted cancellation request. Review that request in the cancellation queue instead.",
+      );
+    }
+
+    const requestId = crypto.randomUUID();
+    await tx.insert(cancellationRequests).values({
+      id: requestId,
+      reservationId: reservation.id,
+      initiatedBy: "staff",
+      guestReason: null,
+      status: "approved",
+      reviewedByUserId: actor.id,
+      reviewedAt: at,
+      staffReason,
+      refundDecision: input.refundDecision,
+      refundAmountMinor: input.refundAmountMinor,
+      refundStatus: "recorded_not_processed",
+      createdAt: at,
+      updatedAt: at,
+    });
+
+    await tx
+      .update(reservations)
+      .set({
+        status: "cancelled",
+        cancelledAt: at,
+        updatedByUserId: actor.id,
+        updatedAt: at,
+      })
+      .where(eq(reservations.id, reservation.id));
+
+    await tx.delete(roomOccupancy).where(eq(roomOccupancy.reservationId, reservation.id));
+
+    // Payments are deliberately untouched: refunds are recorded only.
+    await writeAuditLog(tx, {
+      actor: { type: "staff", userId: actor.id },
+      action: "cancellation.direct_cancellation",
+      entityType: "cancellation_request",
+      entityId: requestId,
+      reservationId: reservation.id,
+      summary: `Reservation ${reservation.reference} cancelled directly by ${actor.name}; occupancy released and refund decision recorded.`,
+      metadata: {
+        reference: reservation.reference,
+        staffReason,
+        refundDecision: input.refundDecision,
+        refundAmountMinor: input.refundAmountMinor,
+        refundStatus: "recorded_not_processed",
+      },
+      at,
+    });
+
+    return {
+      requestId,
+      reservationId: reservation.id,
+      status: "approved",
+      reservationStatus: "cancelled",
+      reviewedByUserId: actor.id,
+      reviewedAt: at,
+      staffReason,
+      refundDecision: input.refundDecision,
+      refundAmountMinor: input.refundAmountMinor,
       refundStatus: "recorded_not_processed",
     };
   });
