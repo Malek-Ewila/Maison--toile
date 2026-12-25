@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { StarMark } from "@/components/brand-mark";
-import { RoomMotif, starPoints } from "@/components/room-motif";
 import { RoomCard } from "@/components/storefront/room-card";
+import { RoomPhoto } from "@/components/storefront/room-photo";
 import { SiteShell } from "@/components/storefront/site-shell";
 import { StaySearchForm } from "@/components/storefront/stay-search-form";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,6 +20,18 @@ export const metadata: Metadata = {
   title: "A quiet corner of Cairo",
   description:
     "Maison Étoile is a fictional boutique hotel in Garden City, Cairo: eighteen rooms and suites, live availability, exact EGP rates and unhurried stays.",
+};
+
+/** Seeded courtyard photograph (content/room-photos.ts, courtyard-suite #02). */
+const heroPhoto = {
+  src: "/images/rooms/courtyard-suite/02-arcaded-courtyard.jpg",
+  alt: "Arcaded courtyard with keyhole arches, potted palms and a turquoise reflecting pool",
+};
+
+/** Seeded lounge photograph (content/room-photos.ts, courtyard-suite #01). */
+const stayPhoto = {
+  src: "/images/rooms/courtyard-suite/01-sitting-room.jpg",
+  alt: "Arcaded Courtyard Suite sitting room with a high timber ceiling, terracotta sofas and patterned tile floor",
 };
 
 export default async function HomePage() {
@@ -60,7 +72,8 @@ export default async function HomePage() {
               <span className="block">
                 in{" "}
                 <span className="script-accent inline-block pb-2 pr-1 text-[1.1em] leading-[0.8] font-normal tracking-[-0.01em] text-terracotta">
-                  afternoon light.
+                  <span className="handwrite-word">afternoon</span>{" "}
+                  <span className="handwrite-word handwrite-word-last">light.</span>
                 </span>
               </span>
             </h1>
@@ -117,118 +130,47 @@ export default async function HomePage() {
 
           <div className="relative lg:col-span-5">
             <div className="relative mx-auto max-w-md lg:max-w-none">
-              <span
-                aria-hidden="true"
-                className="script-accent absolute -left-4 top-6 z-20 hidden -rotate-[8deg] text-5xl text-terracotta lg:block xl:-left-10 xl:text-6xl"
-              >
-                Bienvenue
-              </span>
-
-              <figure className="relative ml-auto w-[86%] overflow-hidden rounded-t-[13rem] rounded-b-[1.25rem] bg-deep-sea shadow-[0_36px_80px_-36px_rgba(31,42,42,0.6)] sm:w-[76%] lg:w-full">
-                <div className="relative aspect-[4/5]">
-                  <svg
-                    viewBox="0 0 480 600"
-                    preserveAspectRatio="xMidYMid slice"
+              <div className="pointer-events-none absolute left-0 top-0 z-20 -translate-y-1/2 sm:left-2 lg:-left-4">
+                <div className="relative -rotate-2 px-7 py-3.5">
+                  <span
                     aria-hidden="true"
-                    className="absolute inset-0 h-full w-full"
+                    className="absolute -inset-x-1 inset-y-0.5 rotate-[1.5deg] rounded-[54%_46%_48%_52%/52%_48%_56%_44%] bg-brass/20 blur-[3px]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 -rotate-[0.5deg] rounded-[58%_42%_50%_50%/48%_55%_45%_52%] bg-[radial-gradient(115%_130%_at_26%_24%,rgba(248,242,231,0.99)_0%,rgba(243,235,221,0.98)_42%,rgba(232,220,198,0.94)_72%,rgba(203,178,137,0.78)_100%)] blur-[0.4px]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="script-accent relative block text-[2.1rem] leading-none text-terracotta"
                   >
-                    <rect width="480" height="600" fill="#163F43" />
+                    Bienvenue
+                  </span>
+                </div>
+              </div>
 
-                    {/* Quiet lattice behind the arch */}
-                    <g stroke="#F3EBDD" strokeOpacity="0.08" strokeWidth="1">
-                      {Array.from({ length: 8 }, (_, index) => (
-                        <line
-                          key={`v-${index}`}
-                          x1={40 + index * 60}
-                          y1="0"
-                          x2={40 + index * 60}
-                          y2="600"
-                        />
-                      ))}
-                      {Array.from({ length: 10 }, (_, index) => (
-                        <line
-                          key={`h-${index}`}
-                          x1="0"
-                          y1={30 + index * 60}
-                          x2="480"
-                          y2={30 + index * 60}
-                        />
-                      ))}
-                    </g>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 left-6 top-6 -right-4 hidden rounded-t-[13rem] rounded-b-[1.5rem] border border-brass/35 lg:block"
+              />
 
-                    {/* Brass sun rising behind the arch */}
-                    <circle cx="240" cy="150" r="104" fill="#A9854F" />
-                    <circle
-                      cx="240"
-                      cy="150"
-                      r="128"
-                      fill="none"
-                      stroke="#F3EBDD"
-                      strokeOpacity="0.3"
-                    />
-                    <circle
-                      cx="240"
-                      cy="150"
-                      r="154"
-                      fill="none"
-                      stroke="#A9854F"
-                      strokeOpacity="0.55"
-                      strokeDasharray="2 9"
-                    />
+              <figure className="relative z-10 ml-auto w-[88%] overflow-hidden rounded-t-[13rem] rounded-b-[1.5rem] border border-brass/35 bg-deep-sea shadow-[0_36px_80px_-36px_rgba(31,42,42,0.62)] sm:w-[78%] lg:w-full">
+                <div className="relative aspect-[4/5]">
+                  <RoomPhoto
+                    src={heroPhoto.src}
+                    alt={heroPhoto.alt}
+                    motif="arch"
+                    loading="eager"
+                    className="h-full w-full object-cover object-[44%_50%]"
+                    motifClassName="h-full w-full"
+                  />
 
-                    {/* The arch */}
-                    <path
-                      d="M96 600V316a144 144 0 0 1 288 0v284Z"
-                      fill="#163F43"
-                      stroke="#A9854F"
-                      strokeWidth="2"
-                    />
-                    <path
-                      d="M132 600V324a108 108 0 0 1 216 0v276Z"
-                      fill="#19464b"
-                      stroke="#F3EBDD"
-                      strokeOpacity="0.35"
-                      strokeWidth="1.2"
-                    />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-2 rounded-t-[12rem] rounded-b-[1rem] border border-paper/25"
+                  />
 
-                    {/* Hanging lantern */}
-                    <line
-                      x1="240"
-                      y1="216"
-                      x2="240"
-                      y2="318"
-                      stroke="#A9854F"
-                      strokeWidth="1.2"
-                    />
-                    <path
-                      d="M240 312l26 18-10 44h-32l-10-44 26-18Z"
-                      fill="#A9854F"
-                      stroke="#F3EBDD"
-                      strokeOpacity="0.5"
-                    />
-                    <circle cx="240" cy="348" r="12" fill="#F3EBDD" fillOpacity="0.92" />
-                    <line
-                      x1="240"
-                      y1="374"
-                      x2="240"
-                      y2="406"
-                      stroke="#A9854F"
-                      strokeWidth="1.2"
-                    />
-                    <polygon points={starPoints(240, 420, 16, 6)} fill="#A9854F" />
-
-                    {/* Small stars in the spandrels */}
-                    <g fill="#F3EBDD" fillOpacity="0.55">
-                      <circle cx="48" cy="72" r="2.2" />
-                      <circle cx="432" cy="72" r="2.2" />
-                      <circle cx="48" cy="236" r="2.2" />
-                      <circle cx="432" cy="236" r="2.2" />
-                      <circle cx="76" cy="152" r="1.6" />
-                      <circle cx="404" cy="152" r="1.6" />
-                    </g>
-                  </svg>
-
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink via-ink/85 to-transparent px-7 pb-7 pt-28 text-paper">
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink via-ink/80 to-transparent px-7 pb-7 pt-28 text-paper">
                     <p className="eyebrow text-brass">The courtyard</p>
                     <p className="mt-3 font-display text-[1.65rem] leading-[1.18] font-[350]">
                       Under the arches,
@@ -240,21 +182,9 @@ export default async function HomePage() {
                   </div>
                 </div>
                 <figcaption className="sr-only">
-                  Original illustration of a brass-lit Moorish arch in deep sea green.
+                  The arcaded courtyard at Maison Étoile.
                 </figcaption>
               </figure>
-
-              <div className="absolute bottom-12 left-0 z-10 hidden w-44 border border-brass/45 bg-paper p-5 shadow-[0_18px_40px_-24px_rgba(31,42,42,0.5)] sm:block lg:-left-8 xl:-left-14">
-                <StarMark className="h-6 w-6 text-terracotta" />
-                <p className="mt-4 font-display text-[2.1rem] leading-none font-[350] tracking-[-0.02em]">
-                  {totalRooms}
-                </p>
-                <p className="mt-2 font-sans text-[0.625rem] font-medium uppercase leading-[1.6] tracking-[0.18em] text-ink/70">
-                  Rooms &amp; suites
-                  <br />
-                  no two alike
-                </p>
-              </div>
             </div>
           </div>
         </div>
@@ -484,8 +414,15 @@ export default async function HomePage() {
 
           <div className="lg:col-span-4 lg:col-start-9">
             <div className="relative overflow-hidden rounded-t-[5rem] rounded-b-2xl border border-brass/30 bg-deep-sea">
-              <div className="aspect-[4/3]">
-                <RoomMotif motif="terrace" />
+              <div className="aspect-[4/3] overflow-hidden bg-deep-sea">
+                <RoomPhoto
+                  src={stayPhoto.src}
+                  alt={stayPhoto.alt}
+                  motif="arch"
+                  loading="lazy"
+                  className="h-full w-full object-cover object-[50%_58%]"
+                  motifClassName="h-full w-full"
+                />
               </div>
               <div className="border-t border-brass/25 p-5 text-paper">
                 <StarMark className="h-5 w-5 text-brass" />

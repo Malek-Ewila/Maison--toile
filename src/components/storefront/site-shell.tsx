@@ -1,3 +1,4 @@
+import { GuestMotion } from "./guest-motion";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
@@ -11,8 +12,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <SiteHeader />
-      <main id="main">{children}</main>
-      <SiteFooter />
+      <GuestMotion footer={<SiteFooter />}>{children}</GuestMotion>
     </div>
   );
 }
