@@ -1,11 +1,9 @@
-import "dotenv/config";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { eq, inArray } from "drizzle-orm";
-import { db } from "../src/db";
 import {
   auditLogs,
   cancellationRequests,
@@ -14,8 +12,22 @@ import {
   reservations,
   roomOccupancy,
 } from "../src/db/schema";
+import {
+  describeTestDatabaseTarget,
+  prepareIsolatedTestDatabaseEnvironment,
+  validateLoopbackE2eBaseUrl,
+  verifyActiveTestDatabaseConnection,
+} from "./test-db/config";
 
-const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3100";
+// Never accept a deployed/Railway URL as the E2E target. The safe entry point
+// (`npm run e2e:guest-flow`) starts its own local server on a loopback port
+// with DATABASE_URL forced to the guarded test database and sets this marker.
+const BASE = validateLoopbackE2eBaseUrl(process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100");
+if (process.env.E2E_ISOLATED_TEST_SERVER !== "1") {
+  throw new Error(
+    "Refusing to run the E2E script directly. Use `npm run e2e:guest-flow`, which starts an isolated local server and test database.",
+  );
+}
 const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const DEBUG_PORT = 9333;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -221,7 +233,14 @@ class Page {
   }
 
   async deleteCookie(name: string) {
-    await this.cdp.send("Network.deleteCookies", { name, domain: "localhost", path: "/" });
+    const matching = (await this.cookies()).filter((cookie) => cookie.name === name);
+    for (const cookie of matching) {
+      await this.cdp.send("Network.deleteCookies", {
+        name: cookie.name,
+        domain: cookie.domain,
+        path: cookie.path,
+      });
+    }
   }
 }
 
@@ -254,6 +273,19 @@ const CANCEL_FORM =
   "Array.from(document.querySelectorAll('form')).find(f => f.querySelector('textarea[name=\"reason\"]'))";
 
 async function main() {
+  // Validate TEST_DATABASE_URL before importing the app's shared DB module or
+  // opening any connection. This overrides DATABASE_URL for this process.
+  const target = prepareIsolatedTestDatabaseEnvironment();
+  const { db, pool } = await import("../src/db");
+  try {
+    // Read-only SQL identity/TLS check before the browser flow writes anything.
+    await verifyActiveTestDatabaseConnection(pool);
+    console.log(`E2E direct DB connection: ${describeTestDatabaseTarget(target)}`);
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+
   const suffix = randomUUID().slice(0, 8);
   const guestName = `E2E Guest ${suffix}`;
   const guestEmail = `e2e-${suffix}@example.test`;
@@ -642,25 +674,34 @@ async function main() {
       ),
     );
   } finally {
-    // Clean up only the reservations created by this verification run.
-    for (const reservationId of createdReservationIds) {
-      try {
-        await db.delete(cancellationRequests).where(eq(cancellationRequests.reservationId, reservationId));
-        await db.delete(payments).where(eq(payments.reservationId, reservationId));
-        await db.delete(reservationNights).where(eq(reservationNights.reservationId, reservationId));
-        await db.delete(roomOccupancy).where(eq(roomOccupancy.reservationId, reservationId));
-        await db.delete(auditLogs).where(eq(auditLogs.reservationId, reservationId));
-        await db.delete(reservations).where(eq(reservations.id, reservationId));
-      } catch (error) {
-        console.error("Cleanup warning for reservation", reservationId, error);
-      }
-    }
+    // Clean up only the reservations created by this verification run, and
+    // only after re-checking that the active connection is still the approved
+    // isolated test database.
     if (createdReservationIds.length > 0) {
-      const remaining = await db
-        .select({ id: reservations.id })
-        .from(reservations)
-        .where(inArray(reservations.id, createdReservationIds));
-      console.log("cleanup remaining reservations:", remaining.length);
+      try {
+        // Re-verify live connection identity (database, user, TLS) with
+        // read-only SQL before deleting any E2E rows.
+        await verifyActiveTestDatabaseConnection(pool);
+        for (const reservationId of createdReservationIds) {
+          try {
+            await db.delete(cancellationRequests).where(eq(cancellationRequests.reservationId, reservationId));
+            await db.delete(payments).where(eq(payments.reservationId, reservationId));
+            await db.delete(reservationNights).where(eq(reservationNights.reservationId, reservationId));
+            await db.delete(roomOccupancy).where(eq(roomOccupancy.reservationId, reservationId));
+            await db.delete(auditLogs).where(eq(auditLogs.reservationId, reservationId));
+            await db.delete(reservations).where(eq(reservations.id, reservationId));
+          } catch (error) {
+            console.error("Cleanup warning for reservation", reservationId, error);
+          }
+        }
+        const remaining = await db
+          .select({ id: reservations.id })
+          .from(reservations)
+          .where(inArray(reservations.id, createdReservationIds));
+        console.log("cleanup remaining reservations:", remaining.length);
+      } catch (error) {
+        console.error("Test database guard blocked E2E cleanup:", error);
+      }
     }
     pageCdp?.close();
     browserCdp?.close();
@@ -679,6 +720,7 @@ async function main() {
         // ignore
       }
     }
+    await pool.end();
   }
 }
 

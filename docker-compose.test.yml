@@ -1,0 +1,36 @@
+# Disposable MySQL for QA integration tests and guest E2E only.
+# It is deliberately isolated from the primary Railway database and bound to
+# loopback on port 3307. Destroy it (including its data volume) with
+# `npm run test:db:down`.
+services:
+  mysql-test:
+    image: mysql:8.4
+    container_name: maison-etoile-test-mysql
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${TEST_DB_ROOT_PASSWORD:-maison_test_root_local_only}
+      MYSQL_DATABASE: maison_etoile_test
+      MYSQL_USER: maison_test
+      MYSQL_PASSWORD: ${TEST_DB_PASSWORD:-maison_test_local_only}
+    ports:
+      - "127.0.0.1:3307:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --require_secure_transport=OFF
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - maison_etoile_test_mysql:/var/lib/mysql
+
+volumes:
+  maison_etoile_test_mysql:
+    name: maison-etoile-test-mysql-data

@@ -1,6 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+/**
+ * Unit suite: no database connection and no dotenv loading. Integration tests
+ * use vitest.integration.config.mts, which validates TEST_DATABASE_URL before
+ * importing `@/db`.
+ */
 export default defineConfig({
   resolve: {
     alias: {
@@ -10,10 +15,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
-    setupFiles: ["./tests/setup-env.ts"],
-    // Integration tests exercise real MySQL locks and a global lazy expiry
-    // sweeper. Sequential files prevent one test's clock from interfering with
-    // another file's holds.
+    exclude: ["tests/**/*.integration.test.ts"],
+    setupFiles: ["./tests/setup-unit-env.ts"],
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 30_000,

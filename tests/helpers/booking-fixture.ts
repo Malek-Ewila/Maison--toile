@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, or } from "drizzle-orm";
-import { db } from "@/db";
+import { verifyActiveTestDatabaseConnection } from "../../scripts/test-db/config";
+import { db, pool } from "@/db";
 import * as schema from "@/db/schema";
 
 export const BASE_NOW = new Date("2026-12-20T10:00:00.000Z");
@@ -67,6 +68,7 @@ export function uniqueGuest(overrides: Partial<{
 export async function createBookingFixture(
   options: FixtureOptions = {},
 ): Promise<BookingTestFixture> {
+  await verifyActiveTestDatabaseConnection(pool);
   const suffix = randomUUID().slice(0, 8);
   const roomTypeId = randomUUID();
   const maxGuests = options.maxGuests ?? 2;
@@ -147,6 +149,7 @@ export async function createBookingFixture(
   const cleanupHooks: Array<() => Promise<void>> = [];
   const trackedEntityIds = new Set<string>();
   const cleanup = async () => {
+    await verifyActiveTestDatabaseConnection(pool);
     if (cleanedUp) {
       return;
     }
@@ -266,6 +269,7 @@ export async function createBookingFixture(
 }
 
 export async function getSeedStaff() {
+  await verifyActiveTestDatabaseConnection(pool);
   const [admin] = await db
     .select({ id: schema.user.id, role: schema.user.role })
     .from(schema.user)
