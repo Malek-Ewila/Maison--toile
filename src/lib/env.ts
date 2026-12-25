@@ -31,6 +31,28 @@ const serverEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.url("NEXT_PUBLIC_APP_URL must be a valid URL"),
   NEXT_PUBLIC_STAFF_URL: z.url("NEXT_PUBLIC_STAFF_URL must be a valid URL"),
   STAFF_HOST: z.string().min(1).default("staff.localhost"),
+  BETTER_AUTH_TRUSTED_ORIGINS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? "")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    )
+    .refine(
+      (origins) =>
+        origins.every((origin) => {
+          if (!z.url().safeParse(origin).success) return false;
+          const { protocol } = new URL(origin);
+          return protocol === "http:" || protocol === "https:";
+        }),
+      {
+        message:
+          "BETTER_AUTH_TRUSTED_ORIGINS must be a comma-separated list of http(s) origins",
+      },
+    )
+    .transform((origins) => origins.map((origin) => new URL(origin).origin)),
 });
 
 const parsed = serverEnvSchema.safeParse(process.env);
@@ -68,6 +90,7 @@ export const env = {
       ...withLocalAlternates(new URL(data.NEXT_PUBLIC_APP_URL).origin),
       ...withLocalAlternates(new URL(data.NEXT_PUBLIC_STAFF_URL).origin),
       ...withLocalAlternates(new URL(data.BETTER_AUTH_URL).origin),
+      ...data.BETTER_AUTH_TRUSTED_ORIGINS,
     ]),
   ),
 };
