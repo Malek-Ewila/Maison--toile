@@ -8,8 +8,8 @@
  * re-running the photo seed updates the same rows instead of inserting
  * duplicates.
  *
- * Sources and licences are documented in `README.md` (Unsplash License /
- * Pexels License).
+ * Sources and licences are documented in `docs/IMPLEMENTATION.md` (Unsplash
+ * License / Pexels License).
  */
 
 export type RoomPhotoGroupSeed = {
